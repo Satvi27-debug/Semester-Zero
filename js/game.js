@@ -77,12 +77,8 @@
     if (!SZ.levels.isUnlocked(save.progression, lv.id)) { goLevels(); return; }
     selectedLevel = lv;
     save.lastLevel = lv.id;
-    configSettings = SZ.schedule.normalizeSettings(lv.settings, lv);
-    configSeed = SZ.rng.randomSeed();
-    configPreset = 'default';
-    configRandomMode = false;
-    autosave();
-    SZ.ui.renderConfig(lv, configSettings, configSeed, configPreset);
+    // Simple flow: start immediately with level defaults (no cluttered config screen)
+    startSemester(lv.settings, SZ.rng.randomSeed());
   }
 
   function applyPreset(preset) {
@@ -154,7 +150,8 @@
     }
     autosave();
     goCampus();
-    SZ.ui.toast('Semester started! Survive ' + save.run.schedule.settings.weeks + ' weeks.', 'good');
+    SZ.ui.toast('Level ' + lv.id + ' started! Finish 5 tasks before stats drain.', 'good');
+    SZ.state.addLog(save.run, 'Goal: complete 5 tasks. Visit the 4 buildings and choose actions.', 'good');
   }
 
   function goCampus() {
@@ -373,26 +370,70 @@
   }
 
   /* ---------------- CORE GAMEPLAY LOOP ---------------- */
+  function markGoalComplete(r, activityId) {
+    if (!r || !Array.isArray(r.goals)) return null;
+    const g = r.goals.find(x => !x.done && x.activityId === activityId);
+    if (g) { g.done = true; return g; }
+    return null;
+  }
+
+  function isGoalMode(r) { return r && Array.isArray(r.goals) && r.goals.length > 0; }
+
+  function failIfDrained(r) {
+    if (!r || r.finished) return false;
+    const res = r.resources || {};
+    const drained = (res.energy <= 0) || (res.focus <= 0) || (res.wellbeing <= 0);
+    if (drained) {
+      SZ.state.addLog(r, 'Your stats ran out! Retry the level.', 'bad');
+      SZ.ui.toast('Stats drained — retry the level.', 'bad');
+      finishSemester();
+      return true;
+    }
+    return false;
+  }
+
   function performActivity(activityId, targetId) {
     const r = run();
     if (!r || r.finished) return;
     const actRes = SZ.activities.run(r, activityId, targetId);
     if (!actRes) return;
     SZ.ui.closeModal();
-    const actNoteText = actRes.notes.length ? ' — ' + actRes.notes.join('; ') : '';
-    SZ.state.addLog(r, actRes.title + actNoteText, actRes.burntOut ? 'warn' : 'good');
-    SZ.ui.toast(actRes.icon + ' ' + actRes.title + actNoteText, actRes.burntOut ? 'bad' : 'good');
-    autosave();
 
+    // Mark matching goal (simple mode)
+    const goal = markGoalComplete(r, activityId);
+    const goalMsg = goal ? (' ✅ Task done: ' + goal.text) : '';
+    const actNoteText = actRes.notes.length ? ' — ' + actRes.notes.join('; ') : '';
+    SZ.state.addLog(r, actRes.title + actNoteText + goalMsg, actRes.burntOut ? 'warn' : 'good');
+    SZ.ui.toast(actRes.icon + ' ' + actRes.title + (goal ? ' · Task complete!' : ''), goal ? 'good' : (actRes.burntOut ? 'bad' : 'good'));
+
+    r.turnsUsed = (r.turnsUsed || 0) + 1;
+
+    // Win check (simple mode): all 5 tasks done
+    if (isGoalMode(r)) {
+      const allDone = r.goals.every(g => g.done);
+      if (allDone) { autosave(); finishSemester(); return; }
+      // Lose if turns exceeded
+      if ((r.turnsUsed || 0) >= (r.maxTurns || 12)) {
+        SZ.state.addLog(r, 'Out of time! You did not finish all 5 tasks.', 'bad');
+        autosave(); finishSemester(); return;
+      }
+      if (failIfDrained(r)) return;
+      autosave();
+      updateHUD();
+      return; // no slot/boss/event/puzzle clutter in simple mode
+    }
+
+    autosave();
     /* --- Puzzle integration: after certain activities, trigger a puzzle encounter --- */
-    // Probability checked exactly once inside onPuzzleTrigger() to avoid double-checking.
-    // Only valid puzzle-triggering activities will show a puzzle modal.
+    let puzzleTriggered = false;
     if (activityId === 'write_assignment' || activityId === 'project_work'
         || activityId === 'club_practice' || activityId === 'attend_lecture') {
       SZ.puzzles_integration.onPuzzleTrigger(activityId);
+      puzzleTriggered = true;
     }
-
-    advanceSlot();
+    if (!puzzleTriggered) {
+      advanceSlot();
+    }
   }
 
   function triggerPuzzle(kind) {
@@ -411,7 +452,7 @@
       '<div style="font-size:10px;color:var(--muted)">' + puzzleDef.description + '</div></div>' +
       '<p class="modal-desc">Resources at start: Energy ' + r.resources.energy + ', Focus ' + r.resources.focus +
       ', Wellbeing ' + r.resources.wellbeing + '</p>' +
-      '<div class="act-list">');
+      '<div class="act-list">';
 
     /* Generate puzzle-specific options */
     if (kind === 'prioritize_assignment') {
@@ -463,13 +504,76 @@
 
     html += '</div><div class="modal-actions"><button class="btn btn-primary" data-puzzle-submit="1" type="button">SOLVE →</button>' +
       '<button class="btn btn-ghost" data-puzzle-cancel="1" type="button">SKIP</button></div>';
-    openModal(html, 'puzzle-modal');
+    SZ.ui.openModal(html, 'puzzle-modal');
+  }
+
+  /* ---- Convert UI puzzle options to resolver argument format ---- */
+  function convertPuzzleOption(kind, option) {
+    if (!option) return option;
+    // prioritize_assignment: "primary_first" → "primary", "secondary_first" → "secondary"
+    if (kind === 'prioritize_assignment') {
+      if (option === 'primary_first') return 'primary';
+      if (option === 'secondary_first') return 'secondary';
+      return option;
+    }
+    // energy_allocation: "study_4_rest_4" → {study:4, rest:4, meals:1, social:1} etc.
+    if (kind === 'energy_allocation') {
+      const match = option.match(/study_(\d+)_rest_(\d+)/i);
+      if (match) {
+        const study = parseInt(match[1]), rest = parseInt(match[2]);
+        // min 1, max 5, force sum to 8
+        let meals = 1, social = 8 - study - rest - 1; // 1 minimum for each
+        meals = Math.max(1, Math.min(5, meals));
+        social = Math.max(1, Math.min(5, social));
+        // rebalance if sum > 8
+        const total = study + rest + meals + social;
+        if (total > 8) {
+          const excess = total - 8;
+          if (study > rest && study > meals && study > social) study -= excess;
+          else if (rest > study && rest > meals && rest > social) rest -= excess;
+          else if (meals > study && meals > rest && meals > social) meals -= excess;
+          else if (social > study && social > rest && social > meals) social -= excess;
+        }
+        return {study: Math.max(1, Math.min(5, study)), rest: Math.max(1, Math.min(5, rest)),
+                meals: Math.max(1, Math.min(5, meals)), social: Math.max(1, Math.min(5, social))};
+      }
+      return option;
+    }
+    // deadline_prioritization: collect ranking from radio buttons
+    if (kind === 'deadline_prioritization') {
+      // This will be handled by collecting all three rank selections
+      return option; // placeholder - actual handling below
+    }
+    // study_rest_balance: convert day options to schedule array
+    if (kind === 'study_rest_balance') {
+      // Map day options to 6-slot schedule (3 days × 2 slots)
+      const scheduleMap = {
+        'day1_study_day2_rest_day3_rest': [{slot: 'study'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'rest'}, {slot: 'rest'}, {slot: 'study'}],
+        'day1_rest_day2_study_day3_rest': [{slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}],
+        'day1_rest_day2_rest_day3_study': [{slot: 'rest'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}]
+      };
+      if (scheduleMap[option]) return scheduleMap[option];
+      return option;
+    }
+    // surprise_test_prep: "study_8h" → [2,2,2,2] etc.
+    if (kind === 'surprise_test_prep') {
+      const map = {
+        'study_8h': [2,2,2,2],
+        'study_6h': [2,2,1,1],
+        'study_4h': [1,1,1,1]
+      };
+      if (map[option]) return map[option];
+      return option;
+    }
+    return option;
   }
 
   function onPuzzleChoice(kind, option) {
     const r = run();
     if (!r || !r.puzzleContext || r.puzzleContext.kind !== kind) { SZ.ui.closeModal(); return; }
-    const resolution = SZ.puzzles.resolvePuzzle(kind, r, option || null);
+    // Convert UI option to resolver argument format
+    const convertedOption = convertPuzzleOption(kind, option);
+    const resolution = SZ.puzzles.resolvePuzzle(kind, r, convertedOption || null);
     const score = SZ.puzzles.computePuzzleScore(r.puzzleContext.puzzleDef, resolution);
     const newly = SZ.puzzles.checkPuzzleAchievements(save, resolution, r, r.puzzleContext.puzzleDef);
 
@@ -495,17 +599,28 @@
     window.__sz_puzzle_kind = null;
     SZ.ui.closeModal();
     autosave();
+    advanceSlot();
     updateHUD();
   }
 
   function freeTime() {
     const r = run();
     if (!r || r.finished || SZ.ui.isModalOpen()) return;
-    r.resources.energy = C.clamp(r.resources.energy + 4, 0, 100);
-    r.resources.wellbeing = C.clamp(r.resources.wellbeing + 3, 0, 100);
+    r.resources.energy = C.clamp(r.resources.energy + 6, 0, 100);
+    r.resources.wellbeing = C.clamp(r.resources.wellbeing + 4, 0, 100);
+    r.resources.focus = C.clamp(r.resources.focus + 2, 0, 100);
     r.stats.actions++;
-    SZ.state.addLog(r, 'Free time — relaxed around campus (+4 Energy, +3 Wellbeing).', '');
-    SZ.ui.toast('☕ Free time: +4 Energy, +3 Wellbeing', 'good');
+    r.turnsUsed = (r.turnsUsed || 0) + 1;
+    SZ.state.addLog(r, 'Took a break: +6 Energy, +4 Wellbeing, +2 Focus.', 'good');
+    SZ.ui.toast('☕ Break: +6 Energy, +4 Wellbeing, +2 Focus', 'good');
+    if (isGoalMode(r)) {
+      if ((r.turnsUsed || 0) >= (r.maxTurns || 12)) {
+        SZ.state.addLog(r, 'Out of time! You did not finish all 5 tasks.', 'bad');
+        autosave(); finishSemester(); return;
+      }
+      if (failIfDrained(r)) return;
+      autosave(); updateHUD(); return;
+    }
     autosave();
     advanceSlot();
   }
@@ -513,6 +628,8 @@
   function restOfDay() {
     const r = run();
     if (!r || r.finished || SZ.ui.isModalOpen()) return;
+    // In simple mode this is just a small time skip (costs 1 turn) to keep it easy/clear.
+    if (isGoalMode(r)) { freeTime(); return; }
     const startDay = r.day;
     for (let i = 0; i < 4; i++) {
       if (r.finished || SZ.ui.isModalOpen() || r.day !== startDay) break;
@@ -568,6 +685,9 @@
     const r = run();
     if (!r || r.finished) return;
     updateHUD();
+    // Simple mode: no boss/event popups. Just play.
+    if (isGoalMode(r)) { autosave(); return; }
+
     const due = SZ.schedule.dueAt(r.schedule, r.week, r.day, r.slot);
     if (due.length) {
       const task = due[0];
@@ -688,7 +808,7 @@
     if (action === 'levels') { SZ.ui.closeModal(); goLevels(); return; }
     if (action === 'achievements') { SZ.ui.closeModal(); goAchievements('campus'); return; }
     if (action === 'help') { SZ.ui.showHelp(); return; }
-    if (action === 'restart') { SZ.ui.closeModal(); goConfig(r.levelId); return; }
+    if (action === 'restart') { SZ.ui.closeModal(); startSemester((SZ.levels.get(r.levelId)||{}).settings || r.schedule.settings, SZ.rng.randomSeed()); return; }
     if (action === 'erase') {
       try { root.localStorage.removeItem(C.SAVE_KEY); } catch (e) {}
       save = SZ.state.defaultSave();
@@ -709,6 +829,7 @@
     saveGame: saveGame, toggleSound: toggleSound,
     performActivity: performActivity, freeTime: freeTime, restOfDay: restOfDay,
     onEventChoice: onEventChoice, onBossAction: onBossAction, onBossOutcomeDone: onBossOutcomeDone,
+    onPuzzleChoice: onPuzzleChoice,
     menuAction: menuAction,
     getSave: function () { return save; }
   };

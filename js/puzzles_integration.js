@@ -345,28 +345,20 @@
     };
   }
 
-  /* ---- Master resolver dispatch ---- */
-  /* Uses the game-adapted resolver implementations above. */
-  const resolvers = {
-    'prioritize_assignment': resolvePrioritizeAssignment,
-    'group_project_conflict': resolveGroupProjectConflict,
-    'energy_allocation': resolveEnergyAllocation,
-    'deadline_prioritization': resolveDeadlinePrioritization,
-    'study_rest_balance': resolveStudyRestBalance,
-    'cafeteria_decision': resolveCafeteriaDecision,
-    'placement_prep': resolvePlacementPrep,
-    'surprise_test_prep': resolveSurpriseTestPrep
-  };
-
+  /* ---- Master resolver dispatch --- delegated to SZ.puzzles (authoritative) ---- */
   function masterResolve(kind, run, ...args) {
-    const resolver = resolvers[kind];
-    if (!resolver) return { ok: false, reason: 'unknown kind: ' + kind };
-    return resolver(run, ...args);
+    return SZ.puzzles.resolvePuzzle(kind, run, ...args);
   }
 
   /* ---- Integration with game flow ---- */
+  /* ---- Get current run state ---- */
+  function getRun() {
+    const saveState = SZ.state.load();
+    return saveState && saveState.run ? saveState.run : null;
+  }
+
   function onPuzzleTrigger(activityId) {
-    const r = run();
+    const r = getRun();
     if (!r || r.finished || r.puzzleContext) return;
 
     const puzzleKind = PUZZLE_KIND_MAP[activityId];
@@ -407,7 +399,7 @@
 
     html += '</div><div class="modal-actions"><button class="btn btn-primary" data-puzzle-submit="1" type="button">SOLVE →</button>' +
       '<button class="btn btn-ghost" data-puzzle-cancel="1" type="button">SKIP</button></div>';
-    openModal(html, 'puzzle-modal');
+    SZ.ui.openModal(html, 'puzzle-modal');
 
     // Store puzzle kind on global for UI handler
     window.__sz_puzzle_kind = puzzleKind;
@@ -415,11 +407,11 @@
 
   /* ---- Handle puzzle choice from UI ---- */
   function onPuzzleChoice(kind, option) {
-    const r = run();
+    const r = getRun();
     if (!r || !r.puzzleContext || r.puzzleContext.kind !== kind) { SZ.ui.closeModal(); return; }
     const resolution = masterResolve(kind, r, option || null);
     const score = SZ.puzzles.computePuzzleScore(r.puzzleContext.puzzleDef, resolution);
-    const newly = SZ.puzzles.checkPuzzleAchievements(save, resolution, r, r.puzzleContext.puzzleDef);
+    const newly = SZ.puzzles.checkPuzzleAchievements(SZ.state.load(), resolution, r, r.puzzleContext.puzzleDef);
 
     SZ.state.addLog(r, '🧩 ' + r.puzzleContext.puzzleDef.title + ' → ' + (option || 'resolved'), 'good');
     SZ.ui.toast('Puzzle resolved: +' + score + ' points' + (newly.length ? ' · ' + newly.map(a => a.icon + ' ' + a.name).join(', ') : ''), 'good');
@@ -449,15 +441,12 @@
     checkPuzzleAchievements: checkPuzzleAchievements,
     masterResolve: masterResolve,
     onPuzzleTrigger: onPuzzleTrigger,
-    PUZZLE_KIND_MAP: PUZZLE_KIND_MAP,
-    resolvers: resolvers
+    PUZZLE_KIND_MAP: PUZZLE_KIND_MAP
   };
 
   /* ---- Legacy resolvePuzzle function (kept for compatibility) ---- */
   function resolvePuzzle(kind, run, option) {
-    const resolver = resolvers[kind];
-    if (!resolver) return { ok: false, reason: 'unknown kind: ' + kind };
-    return resolver(run, option || null);
+    return SZ.puzzles.resolvePuzzle(kind, run, option || null);
   }
 
   /* ---- Legacy computePuzzleScore function (delegates to SZ.puzzles) ---- */

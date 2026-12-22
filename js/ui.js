@@ -272,22 +272,29 @@
 
   function renderCampusHUD(run) {
     const lv = SZ.levels.get(run.levelId);
-    $('hud-week').textContent = 'WEEK ' + run.week + '/' + run.schedule.settings.weeks + ' · ' +
-      C.DAYS[run.day].toUpperCase() + ' · ' + C.SLOTS[run.slot].toUpperCase();
-    $('hud-level').textContent = 'LEVEL ' + lv.id + ' — ' + lv.name + ' · ' + C.DIFFICULTIES[run.schedule.settings.difficulty].label;
+    const goals = Array.isArray(run.goals) ? run.goals : [];
+    const doneCount = goals.filter(g => g.done).length;
+    const turnsLeft = Math.max(0, (run.maxTurns || 12) - (run.turnsUsed || 0));
+    $('hud-week').textContent = 'TASKS ' + doneCount + '/' + goals.length + ' · TURNS LEFT ' + turnsLeft;
+    $('hud-level').textContent = 'LEVEL ' + lv.id + ' — ' + lv.name;
     $('hud-resources').innerHTML = hudResourcesHTML(run.resources);
 
-    const up = SZ.schedule.upcoming(run.schedule, run.week, run.day, run.slot, 5);
-    $('side-deadlines').innerHTML = up.length ? up.map(t => {
-      const soon = t.week === run.week && t.day === run.day;
-      return '<div class="dl-item ' + (soon ? 'soon' : '') + '">' +
-        '<span class="dl-title">' + (t.kind === 'exam' ? '📝' : t.kind === 'milestone' ? '🏗️' : '⏰') + ' ' + t.title + '</span>' +
-        '<span class="dl-meta">' + SZ.schedule.formatDue(t, run.week) + ' · ' + t.progress + '/' + t.workRequired +
-        (t.prep ? ' · prep ' + t.prep : '') + '</span></div>';
-    }).join('') : '<div class="dl-empty">All deadlines cleared! Enjoy the breathing room.</div>';
+    // Goals panel (uses the deadlines container for a clean single checklist)
+    $('side-deadlines').innerHTML = goals.length ? goals.map(g => {
+      const loc = C.BUILDINGS.find(b => b.id === g.location);
+      const locName = loc ? loc.name : g.location;
+      return '<div class="dl-item ' + (g.done ? 'done' : '') + '">' +
+        '<span class="dl-title">' + (g.done ? '✅' : '⬜') + ' ' + (g.icon || '•') + ' ' + g.text + '</span>' +
+        '<span class="dl-meta">' + locName + (g.done ? ' · completed' : ' · tap the building') + '</span></div>';
+    }).join('') : '<div class="dl-empty">No tasks for this level.</div>';
 
-    $('side-log').innerHTML = run.log.slice(0, 8).map(l =>
-      '<div class="log-item ' + (l.tone || '') + '">W' + l.week + ' ' + C.DAY_SHORT[l.day] + ': ' + l.text + '</div>').join('');
+    const actionsTitle = document.querySelector('.side-actions h3');
+    if (actionsTitle) actionsTitle.textContent = 'QUICK ACTIONS';
+    const ft = $('btn-freetime'); if (ft) ft.textContent = '☕ TAKE A BREAK (+Energy)';
+    const rd = $('btn-endday'); if (rd) rd.textContent = '⏭ SKIP TIME';
+
+    $('side-log').innerHTML = (run.log || []).slice(0, 8).map(l =>
+      '<div class="log-item ' + (l.tone || '') + '">' + l.text + '</div>').join('');
   }
 
   /* ---------------- 6. TIMETABLE ---------------- */
@@ -359,12 +366,16 @@
     const acts = SZ.activities.forLocation(locationId);
     activityTarget = null;
     function draw() {
+      const goals = Array.isArray(run.goals) ? run.goals : [];
+      const goalHere = goals.find(g => !g.done && g.location === locationId);
       let html = '<div class="modal-head"><div><h2>' + b.icon + ' ' + b.name.toUpperCase() + '</h2>' +
-        '<div style="font-size:10px;color:var(--muted)">' + b.subtitle + ' · ' + C.SLOTS[run.slot].toUpperCase() + ' SLOT</div></div>' +
+        '<div style="font-size:10px;color:var(--muted)">' + b.subtitle + '</div></div>' +
         '<span class="modal-icon">' + b.icon + '</span></div>' +
-        '<p class="modal-desc">Choose one activity. It fills this time slot and changes your resources and deadlines.</p>';
-      /* Target selector shown for the first targeted activity by default */
-      const targeted = acts.find(a => a.targetKinds);
+        '<p class="modal-desc">' + (goalHere
+          ? ('<b style="color:var(--good)">Goal here:</b> ' + goalHere.text + '. Pick it (or do any other action you want).')
+          : 'Pick an action. Each action changes your stats. Complete your 5 goals before stats run out.') + '</p>';
+      /* Target selector (hidden in simple goal mode) */
+      const targeted = (!Array.isArray(run.goals) || run.goals.length === 0) ? acts.find(a => a.targetKinds) : null;
       if (targeted) {
         const pool = run.schedule.tasks.filter(t => targeted.targetKinds.includes(t.kind) && t.status === 'pending')
           .sort((a, b2) => SZ.schedule.slotIndex(a.week, a.day, a.slot) - SZ.schedule.slotIndex(b2.week, b2.day, b2.slot));
@@ -376,10 +387,12 @@
               '</button>').join('') + '</div></div>';
         }
       }
-      html += '<div class="act-list">' + acts.map(a =>
-        '<button class="act-btn" data-act="' + a.id + '" type="button"><strong>' + a.icon + ' ' + a.name + '</strong>' +
-        '<small>' + a.desc + '</small>' + chips(a.gain, null) + chips(a.cost, null) + '</button>').join('') +
-        '</div><div class="modal-actions"><button class="btn btn-ghost" data-leave="1" type="button">LEAVE BUILDING</button></div>';
+      html += '<div class="act-list">' + acts.map(a => {
+        const isGoal = !!(goalHere && goalHere.activityId === a.id);
+        return '<button class="act-btn' + (isGoal ? ' goal-act' : '') + '" data-act="' + a.id + '" type="button">' +
+          '<strong>' + a.icon + ' ' + a.name + (isGoal ? ' <span style="color:#7CFC9A;font-size:10px">★ GOAL</span>' : '') + '</strong>' +
+          '<small>' + a.desc + '</small>' + chips(a.gain, null) + chips(a.cost, null) + '</button>';
+      }).join('') + '</div><div class="modal-actions"><button class="btn btn-ghost" data-leave="1" type="button">LEAVE BUILDING</button></div>';
       openModal(html);
       $('modal-box').querySelectorAll('[data-target]').forEach(t => t.onclick = () => {
         activityTarget = t.dataset.target;
@@ -414,7 +427,16 @@
     $('modal-box').querySelectorAll('[data-puzzle-opt]').forEach(b => b.onclick = () => {
       SZ.audio.play('click');
       const kind = window.__sz_puzzle_kind;
-      if (kind) { SZ.game.onPuzzleChoice(kind, b.dataset.puzzleOpt); }
+      if (!kind) return;
+      // For deadline prioritization, collect all three ranking values
+      if (kind === 'deadline_prioritization') {
+        const r1 = document.querySelector('input[name="rank1"]:checked')?.value || '';
+        const r2 = document.querySelector('input[name="rank2"]:checked')?.value || '';
+        const r3 = document.querySelector('input[name="rank3"]:checked')?.value || '';
+        SZ.game.onPuzzleChoice(kind, [r1, r2, r3]);
+      } else {
+        SZ.game.onPuzzleChoice(kind, b.dataset.puzzleOpt);
+      }
     });
   }
 
@@ -465,25 +487,24 @@
     const bar = (label, val, color) =>
       '<div class="bar-row"><div class="bar-label"><span>' + label + '</span><span>' + val + '%</span></div>' +
       '<div class="bar-track"><div class="res-fill" style="width:' + val + '%;background:' + color + '"></div></div></div>';
-    let html = '<div class="modal-head"><div><h2>SEMESTER RESULTS — LEVEL ' + run.levelId + '</h2>' +
-      '<div style="font-size:10px;color:var(--muted)">' + (SZ.levels.get(run.levelId) || {}).name + ' · ' + run.schedule.settings.weeks + ' weeks · Seed #' + run.seed + '</div></div></div>' +
+    const goalsTotal = results.goalsTotal || (run.goals ? run.goals.length : 0);
+    const goalsDone = results.goalsDone != null ? results.goalsDone : (run.goals ? run.goals.filter(g=>g.done).length : 0);
+    const simple = !!(run && run.goals && run.goals.length);
+    let html = '<div class="modal-head"><div><h2>' + (simple ? 'LEVEL RESULT' : 'SEMESTER RESULTS') + ' — LEVEL ' + run.levelId + '</h2>' +
+      '<div style="font-size:10px;color:var(--muted)">' + (SZ.levels.get(run.levelId) || {}).name + (simple ? (' · Tasks ' + goalsDone + '/' + goalsTotal) : (' · ' + run.schedule.settings.weeks + ' weeks')) + '</div></div></div>' +
       '<div class="result-grade"><div class="grade-badge" style="color:' + results.gradeColor + '">' + results.grade + '</div>' +
-      '<div><div style="font-size:16px;color:' + results.gradeColor + '">' + results.gradeLabel + '</div>' +
-      '<div style="font-size:12px;color:var(--muted)">OVERALL SEMESTER SURVIVAL SCORE: <b style="color:var(--gold)">' + results.overall + '%</b></div>' +
-      '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (results.passed ? '✓ Passed all completion requirements' : '✗ Need 60+ overall, 20+ wellbeing and 45%+ deadlines to pass') + '</div></div></div>' +
+      '<div><div style="font-size:16px;color:' + results.gradeColor + '">' + (results.passed ? 'LEVEL CLEARED' : 'TRY AGAIN') + '</div>' +
+      '<div style="font-size:12px;color:var(--muted)">SCORE: <b style="color:var(--gold)">' + results.overall + '%</b></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (simple
+        ? (results.passed ? '✓ You finished all 5 tasks with stats left.' : '✗ Finish all 5 tasks before your stats run out.')
+        : (results.passed ? '✓ Passed all completion requirements' : '✗ Need 60+ overall, 20+ wellbeing and 45%+ deadlines to pass')) + '</div></div></div>' +
       '<div class="result-bars">' +
-      bar('Academic Score', results.academicScore, C.RESOURCES.academic.color) +
-      bar('Project Completion', results.projectCompletion, C.RESOURCES.project.color) +
+      (simple ? bar('Tasks Completed', results.deadlineCompletion, C.RESOURCES.energy.color) : bar('Academic Score', results.academicScore, C.RESOURCES.academic.color)) +
+      (simple ? bar('Energy & Focus', results.resourceManagement, '#73d2ff') : bar('Project Completion', results.projectCompletion, C.RESOURCES.project.color)) +
       bar('Wellbeing', results.wellbeing, C.RESOURCES.wellbeing.color) +
-      bar('Resource Management', results.resourceManagement, '#73d2ff') +
-      bar('Deadline Completion', results.deadlineCompletion, C.RESOURCES.energy.color) +
-      bar('Lecture Attendance', results.attendance, '#c79bff') +
-      '</div>' +
-      '<div class="config-summary" style="margin-top:14px">' +
-      '<span class="chip">⚔ Bosses Won: ' + results.bossesWon + '</span>' +
-      '<span class="chip">⚖ Partial: ' + results.bossesPartial + '</span>' +
-      '<span class="chip">💥 Missed: ' + results.bossesMissed + '</span>' +
-      '<span class="chip">📌 Events: ' + results.eventsHandled + '</span>' +
+      (simple ? bar('Academic/Project Balance', C.clamp(Math.round((results.academicScore+results.projectCompletion)/2),0,100), C.RESOURCES.academic.color) : bar('Resource Management', results.resourceManagement, '#73d2ff')) +
+      (simple ? '' : bar('Deadline Completion', results.deadlineCompletion, C.RESOURCES.energy.color)) +
+      (simple ? '' : bar('Lecture Attendance', results.attendance, '#c79bff')) +
       '</div>';
     if (results.passed && nextLevel) {
       html += '<div class="unlock-note">🎉 UNLOCKED: LEVEL ' + nextLevel.id + ' — ' + nextLevel.name + ' (' + nextLevel.weeks + ' weeks, ' +
@@ -514,14 +535,12 @@
   function showHelp() {
     openModal('<div class="modal-head"><h2>? HOW TO PLAY</h2><span class="modal-icon">🎓</span></div>' +
       '<ul class="help-list">' +
-      '<li><b>Move:</b> WASD or Arrow Keys. <b>Interact:</b> press E near a building door, or click any building to walk there and open its activities. On mobile use the D-pad and INTERACT button.</li>' +
-      '<li><b>Time:</b> Each slot (Morning / Evening) holds one activity or event. After Sunday, a new week begins. Survive to the final week\'s last slot to finish the semester.</li>' +
-      '<li><b>5 Resources:</b> ⚡ Energy, ✦ Focus, ♥ Wellbeing, ★ Academic Progress, ◆ Project Progress. Every activity has costs and benefits. Low reserves reduce effectiveness but never cause an instant game over — sleep and breaks are always available.</li>' +
-      '<li><b>Buildings:</b> ★ Classroom (lectures, revision, exam prep), ▤ Library (deep study, assignments, project work), ♥ Hostel (sleep, family, planning), ◆ Club Room (club duties, teamwork, placements).</li>' +
-      '<li><b>Deadline Bosses:</b> Assignments, project milestones and exams become boss encounters when due. Finishing work and preparing during activities visibly weakens the boss. Win, scrape partial credit, or miss — deadlines never auto-end your run. Extension passes buy extra time.</li>' +
-      '<li><b>Random Events:</b> Student-life situations offer choices with visible consequences; events never repeat within the same run.</li>' +
-      '<li><b>Progression:</b> Pass a level (60+ Overall, 20+ Wellbeing, 45%+ Deadlines) to unlock the next. Replay levels with freshly generated schedules, earn achievements and unlock cosmetic palettes.</li>' +
-      '<li><b>Saving:</b> Progress autosaves locally in your browser. Use 💾 SAVE at any time.</li>' +
+      '<li><b>Goal:</b> Each level gives you <b>5 tasks</b>. Finish all 5 before your stats run out to clear the level.</li>' +
+      '<li><b>Move:</b> WASD / Arrow Keys. <b>Interact:</b> press <b>E</b> near a building or click a building.</li>' +
+      '<li><b>4 Buildings:</b> Classroom, Library, Hostel, Club Room. Each has actions (including the 5 goal tasks).</li>' +
+      '<li><b>Stats:</b> Energy, Focus, Wellbeing, Academic, Project. Every action costs/gives stats. If a key stat hits 0, you fail and retry.</li>' +
+      '<li><b>Your choice:</b> You can do goal tasks or other actions (like Sleep/Break) to recover stats.</li>' +
+      '<li><b>Win:</b> Complete all 5 tasks → next level unlocks. <b>Lose:</b> stats drained or turns run out → retry.</li>' +
       '</ul><div class="modal-actions"><button class="btn btn-primary" data-close="1" type="button">GOT IT!</button></div>');
     $('modal-box').querySelector('[data-close]').onclick = () => { SZ.audio.play('click'); closeModal(); };
   }

@@ -17,25 +17,46 @@
   /* ---- Load puzzle definitions from puzzles.json on module init ---- */
   // Store the loaded puzzle definitions; fallback to empty array if missing/invalid
   let loadedPuzzles = [];
+  function normalizePuzzleList(data) {
+    if (!data) return [];
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data.puzzles)) return data.puzzles;
+    return [];
+  }
   try {
-    const txt = root.localStorage.getItem('sz_puzzles_json');
-    if (txt) { loadedPuzzles = JSON.parse(txt); }
-  } catch (e) {}
-  if (!Array.isArray(loadedPuzzles)) { loadedPuzzles = []; }
-  // Save to localStorage for persistence
-  try { root.localStorage.setItem('sz_puzzles_json', JSON.stringify(loadedPuzzles)); } catch (e) {}
-
-  SZ.puzzles = {
-    all: loadedPuzzles,
-    loadPuzzles: function() { try { return JSON.parse(root.localStorage.getItem('sz_puzzles_json')) || []; } catch(e) { return []; } },
-    savePuzzles: function(puzzles) { try { root.localStorage.setItem('sz_puzzles_json', JSON.stringify(puzzles)); } catch(e) {} },
-    getPuzzleById: function(id) {
-      if (id && typeof id === 'string') {
-        return this.all.find(p => p.id === id) || null;
+    const txt = root.localStorage.getItem('sz_puzzles_json_cache');
+    if (txt) { loadedPuzzles = normalizePuzzleList(JSON.parse(txt)); }
+  } catch (e) { loadedPuzzles = []; }
+  if (!loadedPuzzles.length) {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', 'puzzles.json', false); // sync load for same-origin static hosting
+      xhr.send(null);
+      if (xhr.status === 200 || (xhr.status === 0 && xhr.responseText)) {
+        loadedPuzzles = normalizePuzzleList(JSON.parse(xhr.responseText));
+        try { root.localStorage.setItem('sz_puzzles_json_cache', JSON.stringify(loadedPuzzles)); } catch (e2) {}
       }
-      return null;
+    } catch (e) { /* ignore - will retry async */ }
+  }
+  if (!Array.isArray(loadedPuzzles)) { loadedPuzzles = []; }
+  // Async refresh (non-blocking) so latest puzzles.json is picked up when served over http.
+  try {
+    if (typeof fetch === 'function') {
+      fetch('puzzles.json', { cache: 'no-store' }).then(function (res) {
+        if (!res || !res.ok) return null;
+        return res.json();
+      }).then(function (data) {
+        const list = normalizePuzzleList(data);
+        if (list.length) {
+          loadedPuzzles = list;
+          if (SZ.puzzles) SZ.puzzles.all = list;
+          try { root.localStorage.setItem('sz_puzzles_json_cache', JSON.stringify(list)); } catch (e3) {}
+        }
+      }).catch(function () {});
     }
-  };
+  } catch (e) {}
+
+  // (puzzle API exported at end of file)
 
   /* ---------- Prioritize Assignment Puzzle ---------- */
   function resolvePrioritizeAssignment(run, primaryTaskId, deferDeferred) {
@@ -375,7 +396,7 @@
     if (totalStudy > 8) { focusDecay = (totalStudy - 8) * 2; totalEffectiveStudy = 8; } // decay applies to all if >8
 
     let quizReadiness = 0;
-    for (let h of dailyStudy) { quizReadiness += Math.max(1, Math.min(3, Math.ceil(h * focus / 10 + 1))); } // simplified formula
+    for (let h of dailyStudy) { quizReadiness += Math.max(1, Math.min(3, Math.ceil(h * r.focus / 10 + 1))); } // simplified formula
     // Simpler: quizReadiness = totalEffectiveStudy * 5 (max 40) + bonus
     quizReadiness = Math.min(80, totalEffectiveStudy * 5);
 
@@ -472,9 +493,16 @@
   }
 
   SZ.puzzles = {
-    loadPuzzles: loadPuzzles,
-    savePuzzles: savePuzzles,
-    getPuzzleById: getPuzzleById,
+    all: loadedPuzzles,
+    loadPuzzles: function() { return Array.isArray(this.all) ? this.all : []; },
+    savePuzzles: function(puzzles) { if (Array.isArray(puzzles)) { this.all = puzzles; loadedPuzzles = puzzles; } },
+    getPuzzleById: function(id) {
+      if (id && typeof id === 'string') {
+        const list = Array.isArray(this.all) ? this.all : [];
+        return list.find(p => p && p.id === id) || null;
+      }
+      return null;
+    },
     resolvePuzzle: resolvePuzzle,
     computePuzzleScore: computePuzzleScore,
     checkPuzzleAchievements: checkPuzzleAchievements,

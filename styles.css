@@ -342,3 +342,13 @@ input[type=text]:focus, select:focus { border-color: var(--gold); }
   .result-bars { grid-template-columns: 1fr; }
   .boss-stats { grid-template-columns: 1fr 1fr 1fr; }
 }
+
+
+/* --- Simple mode cleanup --- */
+#hud-timetable, #hud-save { display:none !important; }
+.side-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.side-actions .btn { flex:1; }
+.goal-act { outline: 2px solid #7CFC9A; box-shadow: 0 0 0 2px rgba(124,252,154,0.15); }
+.dl-item.done { opacity: 0.75; }
+.dl-item.done .dl-title { text-decoration: line-through; }
+.canvas-hint { font-size: 10px; letter-spacing: 0.5px; }

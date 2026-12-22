@@ -54,6 +54,7 @@
     const res = Object.assign({}, C.START_RESOURCES);
     const arch = C.ARCHETYPES.find(a => a.id === player.archetype) || C.ARCHETYPES[0];
     Object.keys(arch.bonus).forEach(k => { res[k] = C.clamp(res[k] + arch.bonus[k], 0, 100); });
+    const goals = (level.goals || []).map(g => ({ id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅', done: false }));
     return {
       levelId: level.id,
       seed: actualSeed,
@@ -72,6 +73,10 @@
         bossesWon: 0, bossesPartial: 0, bossesMissed: 0,
         extensions: 0, overdrives: 0, events: 0
       },
+      goals: goals,
+      mode: 'simple',
+      maxTurns: 12,
+      turnsUsed: 0,
       log: [],
       startedAt: Date.now(),
       finished: false,
@@ -259,6 +264,39 @@
   }
 
   function computeResults(run) {
+    // Simple goal mode (5 tasks). Pass = all tasks done and stats not drained.
+    if (run && Array.isArray(run.goals) && run.goals.length) {
+      const goals = run.goals;
+      const doneCount = goals.filter(g => g.done).length;
+      const total = goals.length || 5;
+      const completion = Math.round((doneCount / total) * 100);
+      const res = run.resources || { energy: 0, focus: 0, wellbeing: 0, academic: 0, project: 0 };
+      const drained = (res.energy <= 0 && res.focus <= 0) || (res.energy <= 0 && res.wellbeing <= 0);
+      const passed = doneCount === total && !drained;
+      const avg = Math.round(((res.energy||0)+(res.focus||0)+(res.wellbeing||0)+(res.academic||0)+(res.project||0)) / 5);
+      const overall = C.clamp(Math.round(completion * 0.75 + avg * 0.25), 0, 100);
+      const gradeInfo = C.gradeFor(overall);
+      return {
+        academicScore: C.clamp(res.academic || 0, 0, 100),
+        projectCompletion: C.clamp(Math.round((res.project || 0) * 0.6 + completion * 0.4), 0, 100),
+        wellbeing: C.clamp(res.wellbeing || 0, 0, 100),
+        resourceManagement: C.clamp(Math.round(((res.energy||0)+(res.focus||0))/2), 0, 100),
+        deadlineCompletion: completion,
+        overall: overall,
+        grade: gradeInfo.grade,
+        gradeLabel: gradeInfo.label,
+        gradeColor: gradeInfo.color,
+        passed: passed,
+        attendance: 100,
+        bossesWon: run.stats.bossesWon || 0,
+        bossesPartial: run.stats.bossesPartial || 0,
+        bossesMissed: run.stats.bossesMissed || 0,
+        eventsHandled: run.stats.events || 0,
+        goalsDone: doneCount,
+        goalsTotal: total
+      };
+    }
+
     const tasks = run.schedule.tasks;
     const boss = tasks.filter(t => SZ.schedule.BOSS_KINDS.includes(t.kind));
     const done = t => t.status === 'done' ? 1 : (t.status === 'partial' ? 0.6 : 0);
