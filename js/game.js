@@ -386,20 +386,16 @@
 
     /* --- Puzzle integration: after certain activities, trigger a puzzle encounter --- */
     if (activityId === 'write_assignment' || activityId === 'project_work') {
-      // 20% chance of a prioritization puzzle after submitting work
-      const rng = SZ.rng.create(r.seed + activityId + r.slot);
-      if (rng.chance(0.2)) {
-        SZ.game.triggerPuzzle('prioritize_assignment');
+      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
+        SZ.puzzles_integration.onPuzzleTrigger(activityId);
       }
     } else if (activityId === 'club_practice') {
-      const rng = SZ.rng.create(r.seed + activityId + r.slot);
-      if (rng.chance(0.15)) {
-        SZ.game.triggerPuzzle('group_project_conflict');
+      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
+        SZ.puzzles_integration.onPuzzleTrigger(activityId);
       }
     } else if (activityId === 'attend_lecture') {
-      const rng = SZ.rng.create(r.seed + activityId + r.slot);
-      if (rng.chance(0.1)) {
-        SZ.game.triggerPuzzle('study_rest_balance');
+      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
+        SZ.puzzles_integration.onPuzzleTrigger(activityId);
       }
     }
 
