@@ -150,9 +150,11 @@
     }
     autosave();
     goCampus();
-    SZ.ui.toast('Level ' + lv.id + ' started! Finish 5 tasks before stats drain.', 'good');
-    SZ.state.addLog(save.run, 'Goal: complete 5 tasks. Visit the 4 buildings and choose actions.', 'good');
+    const needed = (save.run.passNeeded || 5);
+    SZ.ui.toast('Level ' + lv.id + ' started! Pass ' + needed + '/5 tasks using timed puzzles.', 'good');
+    SZ.state.addLog(save.run, 'Goal: pass ' + needed + '/5 tasks. Visit buildings and solve timed puzzles (3 attempts each).', 'good');
     updateHUD();
+    SZ.ui.showLevelBriefing(save.run, function () { updateHUD(); });
   }
 
   function goCampus() {
@@ -371,21 +373,18 @@
   }
 
   /* ---------------- CORE GAMEPLAY LOOP ---------------- */
-  function markGoalComplete(r, activityId, actRes, locationId) {
-    if (!r || !Array.isArray(r.goals)) return null;
-    if (!actRes || actRes.failed) return null;
-    // Only mark the goal that matches both action and location.
-    const g = r.goals.find(x => !x.done && x.activityId === activityId && (!locationId || x.location === locationId));
-    if (g) { g.done = true; return g; }
-    return null;
-  }
-
   function isGoalMode(r) { return r && Array.isArray(r.goals) && r.goals.length > 0; }
+
+  function passNeededForRun(r) {
+    if (!r) return 5;
+    if (r.passNeeded) return r.passNeeded;
+    const lv = SZ.levels.get(r.levelId);
+    return (lv && lv.passNeeded) ? lv.passNeeded : 5;
+  }
 
   function failIfDrained(r) {
     if (!r || r.finished) return false;
     const res = r.resources || {};
-    // Fail if any core stat is drained.
     const drained = (res.energy <= 0) || (res.focus <= 0) || (res.wellbeing <= 0);
     if (drained) {
       SZ.state.addLog(r, 'A key stat hit zero. Level failed — retry.', 'bad');
@@ -396,39 +395,143 @@
     return false;
   }
 
+  function checkEndConditions(r) {
+    if (!r || r.finished) return true;
+    const goals = r.goals || [];
+    const doneCount = goals.filter(g => g.done).length;
+    const passNeeded = passNeededForRun(r);
+    // Let the player attempt every task in the level, even after reaching the pass target.
+    // End only when all five are resolved, or when the target becomes mathematically impossible.
+    const failedCount = goals.filter(g => g.failed && !g.done).length;
+    const remainingPossible = goals.length - failedCount - doneCount;
+    if (doneCount + remainingPossible < passNeeded) {
+      SZ.state.addLog(r, 'The passing target is no longer possible. Restart this level.', 'bad');
+      finishSemester(); return true;
+    }
+    if (doneCount + failedCount >= goals.length) { finishSemester(); return true; }
+    return false;
+  }
+
   function performActivity(activityId, targetId, locationId) {
     const r = run();
     if (!r || r.finished) return;
+
+    // In the five-task game, only the matching task action is playable.
+    // Every task must be cleared through its timed puzzle.
+    if (isGoalMode(r)) {
+      const goal = (r.goals || []).find(g => !g.done && !g.failed && g.activityId === activityId && g.location === locationId);
+      if (goal) openGoalPuzzle(goal, targetId);
+      else SZ.ui.toast('Choose an available task in this building.', 'warn');
+      return;
+    }
+
     const actRes = SZ.activities.run(r, activityId, targetId);
     if (!actRes) return;
     SZ.ui.closeModal();
 
-    // Mark matching goal (simple mode)
-    const goal = markGoalComplete(r, activityId, actRes, locationId);
-    const goalMsg = goal ? (' ✅ Task done: ' + goal.text) : '';
     const actNoteText = actRes.notes.length ? ' — ' + actRes.notes.join('; ') : '';
-    SZ.state.addLog(r, actRes.title + actNoteText + goalMsg, actRes.burntOut ? 'warn' : 'good');
-    SZ.ui.toast(actRes.icon + ' ' + actRes.title + (goal ? ' · Task complete!' : ''), goal ? 'good' : (actRes.burntOut ? 'bad' : 'good'));
+    SZ.state.addLog(r, actRes.title + actNoteText, actRes.burntOut ? 'warn' : 'good');
+    SZ.ui.toast(actRes.icon + ' ' + actRes.title, actRes.burntOut ? 'bad' : 'good');
 
     r.turnsUsed = (r.turnsUsed || 0) + 1;
-
-    // Win check (simple mode): all 5 tasks done
     if (isGoalMode(r)) {
-      const allDone = r.goals.every(g => g.done);
-      if (allDone) { autosave(); finishSemester(); return; }
-      // Lose if turns exceeded
-      if ((r.turnsUsed || 0) >= (r.maxTurns || 12)) {
-        SZ.state.addLog(r, 'Out of time! You did not finish all 5 tasks.', 'bad');
-        autosave(); finishSemester(); return;
-      }
-      if (failIfDrained(r)) return;
-      autosave();
-      updateHUD();
-      return; // no slot/boss/event/puzzle clutter in simple mode
+      if (checkEndConditions(r)) { autosave(); return; }
+      autosave(); updateHUD(); return;
     }
-
     autosave();
     advanceSlot();
+  }
+
+  function openGoalPuzzle(goal, targetId) {
+    const r = run();
+    if (!r || !goal) return;
+    const maxAttempts = r.puzzleMaxAttempts || 3;
+    if (goal.attemptsUsed >= maxAttempts && !goal.done) {
+      SZ.ui.toast('No attempts left for this task.', 'bad');
+      return;
+    }
+    const puzzle = SZ.puzzles.createForGoal(goal, r.levelId, (goal.attemptsUsed || 0) + 1);
+    SZ.ui.showPuzzle(puzzle, goal, r, function onSubmit(payload) {
+      resolveGoalPuzzle(goal, puzzle, payload, targetId);
+    });
+  }
+
+  function resolveGoalPuzzle(goal, puzzle, payload, targetId) {
+    const r = run();
+    if (!r || r.finished || !goal || goal.done) { SZ.ui.closeModal(); return; }
+    const maxAttempts = r.puzzleMaxAttempts || 3;
+    const timedOut = payload && payload.timedOut;
+    let correct = 0;
+    let total = puzzle.total || 1;
+    let passed = false;
+
+    if (!timedOut) {
+      if (puzzle.kind === 'math_quiz') {
+        const answers = (payload && payload.answers) || [];
+        total = puzzle.questions.length;
+        for (let i=0;i<puzzle.questions.length;i++) {
+          const a = String(answers[i] == null ? '' : answers[i]).trim();
+          const b = String(puzzle.questions[i].answer).trim();
+          if (a === b) correct++;
+        }
+        passed = correct >= (puzzle.passScore || 3);
+      } else if (puzzle.kind === 'order') {
+        const order = (payload && payload.order) || [];
+        total = puzzle.answer.length;
+        for (let i=0;i<puzzle.answer.length;i++) if (order[i] === puzzle.answer[i]) correct++;
+        passed = correct === total;
+      } else if (puzzle.kind === 'choice' || puzzle.kind === 'pattern') {
+        total = 1;
+        correct = (payload && payload.choice === puzzle.answer) ? 1 : 0;
+        passed = correct === 1;
+      } else if (puzzle.kind === 'scramble') {
+        total = 1;
+        correct = (payload && payload.word === puzzle.answer) ? 1 : 0;
+        passed = correct === 1;
+      } else if (puzzle.kind === 'sequence') {
+        total = puzzle.sequence.length;
+        const entered = (payload && payload.sequence) || [];
+        for (let i=0;i<total;i++) if (entered[i] === puzzle.sequence[i]) correct++;
+        passed = correct === total;
+      }
+    }
+
+    goal.attemptsUsed = (goal.attemptsUsed || 0) + 1;
+    r.turnsUsed = (r.turnsUsed || 0) + 1;
+
+    if (passed) {
+      const actRes = SZ.activities.run(r, goal.activityId, targetId);
+      goal.done = true;
+      goal.failed = false;
+      SZ.ui.closeModal();
+      const scoreMsg = (total > 1) ? (' (' + correct + '/' + total + ' correct)') : '';
+      SZ.state.addLog(r, '✅ Task completed: ' + goal.text + scoreMsg + (actRes && actRes.notes && actRes.notes.length ? ' — ' + actRes.notes.join('; ') : ''), 'good');
+      SZ.ui.toast('✅ Task complete!' + scoreMsg, 'good');
+    } else {
+      const attemptsLeft = Math.max(0, maxAttempts - goal.attemptsUsed);
+      r.resources.energy = C.clamp(r.resources.energy - 3, 0, 100);
+      r.resources.focus = C.clamp(r.resources.focus - 2, 0, 100);
+      if (goal.attemptsUsed >= maxAttempts) {
+        goal.failed = true;
+        SZ.state.addLog(r, '❌ Task failed (no attempts left): ' + goal.text + (timedOut ? ' (time up)' : ' (' + correct + '/' + total + ' correct)'), 'bad');
+        SZ.ui.toast('❌ No attempts left for this task.', 'bad');
+        SZ.ui.closeModal();
+      } else {
+        SZ.state.addLog(r, 'Try again: ' + goal.text + (timedOut ? ' (time up)' : ' (' + correct + '/' + total + ' correct)') + '. Attempts left: ' + attemptsLeft, 'warn');
+        SZ.ui.toast((timedOut ? '⏰ Time up! ' : 'Not quite. ') + correct + '/' + total + ' correct. Attempts left: ' + attemptsLeft, 'bad');
+        SZ.ui.closeModal();
+        if (checkEndConditions(r)) { autosave(); return; }
+        const nextPuzzle = SZ.puzzles.createForGoal(goal, r.levelId, (goal.attemptsUsed || 0) + 1);
+        SZ.ui.showPuzzle(nextPuzzle, goal, r, function onSubmit(payload2) {
+          resolveGoalPuzzle(goal, nextPuzzle, payload2, targetId);
+        });
+        autosave(); updateHUD();
+        return;
+      }
+    }
+
+    if (checkEndConditions(r)) { autosave(); return; }
+    autosave(); updateHUD();
   }
 
   function freeTime() {
@@ -442,11 +545,7 @@
     SZ.state.addLog(r, 'Took a break: +6 Energy, +4 Wellbeing, +2 Focus.', 'good');
     SZ.ui.toast('☕ Break: +6 Energy, +4 Wellbeing, +2 Focus', 'good');
     if (isGoalMode(r)) {
-      if ((r.turnsUsed || 0) >= (r.maxTurns || 12)) {
-        SZ.state.addLog(r, 'Out of time! You did not finish all 5 tasks.', 'bad');
-        autosave(); finishSemester(); return;
-      }
-      if (failIfDrained(r)) return;
+      if (checkEndConditions(r)) { autosave(); return; }
       autosave(); updateHUD(); return;
     }
     autosave();
@@ -608,6 +707,14 @@
     r.results = results;
     r.finished = true;
     const p = save.progression;
+    const passedTasks = (r.goals || []).filter(g => g.done).length;
+    const attemptsSpent = (r.goals || []).reduce((sum,g) => sum + (g.attemptsUsed || 0), 0);
+    const pointsDelta = results.passed
+      ? (r.levelId * 100 + passedTasks * 25 + Math.max(0, 15 - attemptsSpent) * 5)
+      : -(r.levelId * 50 + Math.max(0, (r.goals || []).length - passedTasks) * 10);
+    p.points = Math.max(0, (Number(p.points) || 0) + pointsDelta);
+    results.pointsDelta = pointsDelta;
+    results.pointsTotal = p.points;
     p.totalSemesters++;
     p.totalBossesWon += r.stats.bossesWon;
     p.totalEvents += r.stats.events;
@@ -659,6 +766,7 @@
     goBackFromAchievements: goBackFromAchievements, replayLevel: replayLevel,
     saveGame: saveGame, toggleSound: toggleSound,
     performActivity: performActivity, freeTime: freeTime, restOfDay: restOfDay,
+    openGoalPuzzle: openGoalPuzzle, resolveGoalPuzzle: resolveGoalPuzzle,
     onEventChoice: onEventChoice, onBossAction: onBossAction, onBossOutcomeDone: onBossOutcomeDone,
     menuAction: menuAction,
     getSave: function () { return save; }

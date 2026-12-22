@@ -174,16 +174,30 @@
       px(wx + 7, y + 26, 1, 10, '#3a4454');
       px(wx + 2, y + 30, 10, 1, '#3a4454');
     }
-    /* Signboard */
-    const signW = Math.min(w - 16, b.name.length * 6 + 18);
+    /* High-contrast building sign. Bottom-row buildings place the sign below
+       the upper doorway so the door can never cover the building name. */
+    const label = b.name.toUpperCase();
+    const signW = Math.min(w - 8, Math.max(92, label.length * 7 + 24));
     const signX = x + Math.round((w - signW) / 2);
-    px(signX, y + 17, signW, 11, '#2b2f42');
-    px(signX + 1, y + 18, signW - 2, 9, '#3c425c');
-    ctx.fillStyle = '#fff4d6';
-    ctx.font = 'bold 7px monospace';
+    const signY = (b.doorY <= y + h / 2) ? y + 39 : y + 14;
+    px(signX - 3, signY - 2, signW + 6, 23, '#0b1424');
+    px(signX, signY, signW, 19, '#fff4d6');
+    px(signX + 2, signY + 2, signW - 4, 15, '#172b45');
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(b.name.toUpperCase(), x + w / 2, y + 23);
+    ctx.fillText(label, x + w / 2, signY + 9.5, signW - 10);
+    /* Pending-task indicator for this building */
+    const pending = view.run && Array.isArray(view.run.goals)
+      ? view.run.goals.filter(g => g.location === b.id && !g.done && !g.failed).length : 0;
+    if (pending > 0) {
+      px(x + w - 18, y - 8, 16, 13, '#1b2036');
+      px(x + w - 17, y - 7, 14, 11, '#ffd166');
+      ctx.fillStyle = '#1b2036';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText('!' + pending, x + w - 10, y - 1);
+    }
     /* Door */
     const dx = b.doorX - 9;
     const dy = (b.doorY > y + h / 2) ? y + h - 15 : y + 15;
@@ -209,12 +223,6 @@
       ctx.font = 'bold 9px monospace';
       ctx.fillText('E', b.doorX, by + 7);
     }
-    /* Little icon badge */
-    px(x + 5, y + 24, 8, 8, 'rgba(0,0,0,0.2)');
-    ctx.fillStyle = '#fff4d6';
-    ctx.font = '7px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(b.icon, x + 9, y + 29);
   }
 
   function drawStudent(ent, palette, appearance, time, isPlayer) {

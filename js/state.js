@@ -27,6 +27,7 @@
       completedLevels: [],
       bestScores: {},
       bestGrades: {},
+      points: 500,
       achievements: [],
       cosmetics: ['sunrise', 'ocean', 'forest', 'berry'],
       totalBossesWon: 0,
@@ -54,7 +55,10 @@
     const res = Object.assign({}, C.START_RESOURCES);
     const arch = C.ARCHETYPES.find(a => a.id === player.archetype) || C.ARCHETYPES[0];
     Object.keys(arch.bonus).forEach(k => { res[k] = C.clamp(res[k] + arch.bonus[k], 0, 100); });
-    const goals = (level.goals || []).map(g => ({ id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅', done: false }));
+    const goals = (level.goals || []).map(g => ({
+      id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅',
+      done: false, attemptsUsed: 0, failed: false
+    }));
     return {
       levelId: level.id,
       seed: actualSeed,
@@ -75,8 +79,10 @@
       },
       goals: goals,
       mode: 'simple',
-      maxTurns: 12,
+      maxTurns: 18,
       turnsUsed: 0,
+      passNeeded: level.passNeeded || 5,
+      puzzleMaxAttempts: 3,
       log: [],
       startedAt: Date.now(),
       finished: false,
@@ -179,6 +185,7 @@
       completedLevels: Array.from(new Set(completed)),
       bestScores: (pr.bestScores && typeof pr.bestScores === 'object') ? pr.bestScores : {},
       bestGrades: (pr.bestGrades && typeof pr.bestGrades === 'object') ? pr.bestGrades : {},
+      points: clampNum(pr.points, 0, 99999999, 500),
       achievements: Array.from(new Set(achievements)),
       cosmetics: cosmetics,
       totalBossesWon: clampNum(pr.totalBossesWon, 0, 99999, 0),
@@ -220,11 +227,13 @@
           location: loc,
           activityId: act,
           icon: typeof g.icon === 'string' ? g.icon : (fallback.icon || '✅'),
-          done: Boolean(g.done)
+          done: Boolean(g.done),
+          attemptsUsed: clampNum(g.attemptsUsed, 0, 10, 0),
+          failed: Boolean(g.failed)
         };
       }).filter(g => g.activityId && g.location);
     } else if (Array.isArray(level.goals)) {
-      goals = level.goals.map(g => ({ id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅', done: false }));
+      goals = level.goals.map(g => ({ id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅', done: false, attemptsUsed: 0, failed: false }));
     }
 
     return Object.assign({}, run, {
@@ -241,8 +250,10 @@
       stats: stats,
       goals: goals,
       mode: (Array.isArray(goals) && goals.length) ? 'simple' : (run.mode || 'simple'),
-      maxTurns: clampNum(run.maxTurns, 5, 99, 12),
+      maxTurns: clampNum(run.maxTurns, 5, 99, 18),
       turnsUsed: clampNum(run.turnsUsed, 0, 999, 0),
+      passNeeded: clampNum(run.passNeeded, 1, 5, (level.passNeeded || 5)),
+      puzzleMaxAttempts: clampNum(run.puzzleMaxAttempts, 1, 10, 3),
       log: Array.isArray(run.log) ? run.log.slice(0, 40) : [],
       finished: Boolean(run.finished),
       results: run.results && typeof run.results === 'object' ? run.results : null
@@ -289,15 +300,19 @@
   }
 
   function computeResults(run) {
-    // Simple goal mode (5 tasks). Pass = all tasks done and stats not drained.
+    // Simple objective mode: pass when enough tasks are completed (per level) and stats not drained.
     if (run && Array.isArray(run.goals) && run.goals.length) {
       const goals = run.goals;
       const doneCount = goals.filter(g => g.done).length;
       const total = goals.length || 5;
+      const passNeeded = Math.min(total, Math.max(1, Number(run.passNeeded) || total));
       const completion = Math.round((doneCount / total) * 100);
       const res = run.resources || { energy: 0, focus: 0, wellbeing: 0, academic: 0, project: 0 };
-      const drained = (res.energy <= 0 && res.focus <= 0) || (res.energy <= 0 && res.wellbeing <= 0);
-      const passed = doneCount === total && !drained;
+      const drained = (res.energy <= 0) || (res.focus <= 0) || (res.wellbeing <= 0);
+      const failedCount = goals.filter(g => g.failed && !g.done).length;
+      const remainingPossible = total - failedCount - doneCount;
+      const impossible = (doneCount + remainingPossible) < passNeeded;
+      const passed = doneCount >= passNeeded;
       const avg = Math.round(((res.energy||0)+(res.focus||0)+(res.wellbeing||0)+(res.academic||0)+(res.project||0)) / 5);
       const overall = C.clamp(Math.round(completion * 0.75 + avg * 0.25), 0, 100);
       const gradeInfo = C.gradeFor(overall);
@@ -318,7 +333,9 @@
         bossesMissed: run.stats.bossesMissed || 0,
         eventsHandled: run.stats.events || 0,
         goalsDone: doneCount,
-        goalsTotal: total
+        goalsTotal: total,
+        passNeeded: passNeeded,
+        impossible: impossible
       };
     }
 

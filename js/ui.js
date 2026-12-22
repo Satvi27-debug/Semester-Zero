@@ -26,6 +26,7 @@
   }
 
   function closeModal() {
+    if (typeof clearPuzzleTimer === 'function') clearPuzzleTimer();
     $('modal-backdrop').classList.add('hidden');
     $('modal-box').innerHTML = '';
     modalOpen = false;
@@ -274,18 +275,21 @@
     const lv = SZ.levels.get(run.levelId);
     const goals = Array.isArray(run.goals) ? run.goals : [];
     const doneCount = goals.filter(g => g.done).length;
-    const turnsLeft = Math.max(0, (run.maxTurns || 12) - (run.turnsUsed || 0));
-    $('hud-week').textContent = 'TASKS ' + doneCount + '/' + goals.length + ' · TURNS LEFT ' + turnsLeft;
-    $('hud-level').textContent = 'LEVEL ' + lv.id + ' — ' + lv.name;
+    const passedNeeded = Math.min(goals.length || 5, Number(run.passNeeded) || (lv && lv.passNeeded) || 5);
+    const failedCount = goals.filter(g => g.failed && !g.done).length;
+    $('hud-week').textContent = 'TASKS PASSED ' + doneCount + '/' + passedNeeded + '  ·  FAILED ' + failedCount + '/5';
+    $('hud-level').textContent = 'LEVEL ' + lv.id + ' — ' + lv.name + '  ·  ⭐ ' + ((SZ.game.getSave().progression || {}).points || 0) + ' POINTS';
     $('hud-resources').innerHTML = hudResourcesHTML(run.resources);
 
-    // Goals panel (uses the deadlines container for a clean single checklist)
     $('side-deadlines').innerHTML = goals.length ? goals.map(g => {
       const loc = C.BUILDINGS.find(b => b.id === g.location);
       const locName = loc ? loc.name : g.location;
-      return '<div class="dl-item ' + (g.done ? 'done' : '') + '">' +
-        '<span class="dl-title">' + (g.done ? '✅' : '⬜') + ' ' + (g.icon || '•') + ' ' + g.text + '</span>' +
-        '<span class="dl-meta">' + locName + (g.done ? ' · completed' : ' · tap the building') + '</span></div>';
+      const badge = g.done ? '✅' : g.failed ? '❌' : '⬜';
+      const status = g.done ? 'Puzzle cleared' : g.failed ? '3 attempts used · task failed' :
+        ('At ' + locName + ' · ' + Math.max(0, (run.puzzleMaxAttempts || 3) - (g.attemptsUsed || 0)) + ' attempts left');
+      return '<div class="dl-item ' + (g.done ? 'done' : g.failed ? 'failed' : '') + '">' +
+        '<span class="dl-title">' + badge + ' ' + (g.icon || '✅') + ' ' + g.text + '</span>' +
+        '<span class="dl-meta">' + status + '</span></div>';
     }).join('') : '<div class="dl-empty">No tasks for this level.</div>';
 
     const actionsTitle = document.querySelector('.side-actions h3');
@@ -359,6 +363,162 @@
     show('achievements');
   }
 
+  /* ---------------- 6b. TIMED GOAL PUZZLE ---------------- */
+  let puzzleTimer = null;
+  function clearPuzzleTimer() { if (puzzleTimer) { clearInterval(puzzleTimer); puzzleTimer = null; } }
+
+  function showPuzzle(puzzle, goal, run, onSubmit) {
+    clearPuzzleTimer();
+    const attemptsUsed = goal.attemptsUsed || 0;
+    const attemptsLeft = Math.max(0, (run.puzzleMaxAttempts || 3) - (attemptsUsed + 1));
+    const b = C.BUILDINGS.find(x => x.id === goal.location);
+    let remaining = puzzle.timeLimit || 30;
+    let submitted = false;
+
+    function finish(payload) {
+      if (submitted) return;
+      submitted = true;
+      clearPuzzleTimer();
+      onSubmit(payload);
+    }
+
+    let body = '';
+    if (puzzle.kind === 'math_quiz') {
+      body = '<div class="puzzle-grid">' + puzzle.questions.map((q, i) =>
+        '<div class="puzzle-card"><div class="puzzle-q">' + (i+1) + '. ' + q.prompt + '</div>' +
+        '<input class="puzzle-input" id="pq-' + i + '" type="number" inputmode="numeric" autocomplete="off" placeholder="?" /></div>'
+      ).join('') + '</div>';
+    } else if (puzzle.kind === 'order') {
+      // order by clicking two items to swap, or up/down arrows
+      body = '<div class="order-list" id="order-list">' + puzzle.items.map((it, i) =>
+        '<div class="order-row" data-idx="' + i + '"><span class="order-num">' + (i+1) + '</span><span class="order-text">' + it + '</span>' +
+        '<span class="order-btns"><button class="mini-btn" data-up="' + i + '" type="button">▲</button><button class="mini-btn" data-down="' + i + '" type="button">▼</button></span></div>'
+      ).join('') + '</div>';
+    } else if (puzzle.kind === 'choice' || puzzle.kind === 'pattern') {
+      body = '<p class="puzzle-prompt">' + puzzle.prompt + '</p><div class="choice-list">' + puzzle.options.map((o, i) =>
+        '<button class="choice-btn" data-pick="' + i + '" type="button"><strong>' + (i+1) + '. ' + o + '</strong></button>'
+      ).join('') + '</div>';
+    } else if (puzzle.kind === 'scramble') {
+      body = '<p class="puzzle-prompt">' + puzzle.prompt + '</p><div class="scramble-tiles">' + puzzle.letters.map(ch => '<span class="scramble-tile">' + ch + '</span>').join('') + '</div>' +
+        '<input class="puzzle-input" id="scramble-answer" type="text" maxlength="12" autocomplete="off" placeholder="TYPE THE WORD" />';
+    } else if (puzzle.kind === 'sequence') {
+      body = '<p class="puzzle-prompt">Memorise this sequence. It will disappear shortly.</p><div class="sequence-display" id="sequence-display">' + puzzle.sequence.join(' ') + '</div>' +
+        '<p class="puzzle-prompt" id="sequence-hint">Watch carefully…</p><div class="sequence-pad">' + puzzle.options.map((o,i) => '<button class="sequence-btn" data-seq="' + o + '" type="button">' + o + '</button>').join('') + '</div>' +
+        '<div class="sequence-entry" id="sequence-entry">Your sequence: <b>—</b></div>';
+    }
+
+    openModal('<div class="modal-head"><div><h2>🧩 ' + puzzle.title + '</h2>' +
+      '<div style="font-size:10px;color:var(--muted)">' + (b ? b.name + ' · ' : '') + 'Task challenge: ' + puzzle.title + '</div></div>' +
+      '<div class="timer-badge" id="puzzle-timer">⏱ ' + remaining + 's</div></div>' +
+      '<div class="puzzle-meta">' + puzzle.description +
+      '<span class="attempts-pill">Attempt ' + (attemptsUsed + 1) + ' / ' + (run.puzzleMaxAttempts || 3) + ' · ' + (attemptsLeft > 0 ? attemptsLeft + ' left after this' : 'last attempt') + '</span></div>' +
+      '<div class="puzzle-body">' + body + '</div>' +
+      '<div class="modal-actions"><button class="btn btn-primary" id="puzzle-submit" type="button">SUBMIT ANSWER</button>' +
+      '<button class="btn btn-ghost" id="puzzle-quit" type="button">GIVE UP ATTEMPT</button></div>', 'puzzle-modal');
+
+    const timerEl = $('puzzle-timer');
+    puzzleTimer = setInterval(() => {
+      remaining--;
+      if (timerEl) timerEl.textContent = '⏱ ' + Math.max(0, remaining) + 's';
+      if (timerEl) timerEl.classList.toggle('urgent', remaining <= 8);
+      if (remaining <= 0) { finish({ timedOut: true }); }
+    }, 1000);
+
+    // order controls
+    if (puzzle.kind === 'order') {
+      const list = $('order-list');
+      function redrawOrder(orderArr) {
+        list.innerHTML = orderArr.map((it, i) =>
+          '<div class="order-row" data-idx="' + i + '"><span class="order-num">' + (i+1) + '</span><span class="order-text">' + it + '</span>' +
+          '<span class="order-btns"><button class="mini-btn" data-up="' + i + '" type="button">▲</button><button class="mini-btn" data-down="' + i + '" type="button">▼</button></span></div>'
+        ).join('');
+        bindOrder();
+      }
+      function bindOrder() {
+        list.querySelectorAll('[data-up]').forEach(btn => btn.onclick = () => {
+          SZ.audio.play('click');
+          const i = Number(btn.dataset.up);
+          if (i <= 0) return;
+          const cur = Array.from(list.querySelectorAll('.order-text')).map(x => x.textContent);
+          [cur[i-1], cur[i]] = [cur[i], cur[i-1]];
+          redrawOrder(cur);
+        });
+        list.querySelectorAll('[data-down]').forEach(btn => btn.onclick = () => {
+          SZ.audio.play('click');
+          const i = Number(btn.dataset.down);
+          const cur = Array.from(list.querySelectorAll('.order-text')).map(x => x.textContent);
+          if (i >= cur.length - 1) return;
+          [cur[i+1], cur[i]] = [cur[i], cur[i+1]];
+          redrawOrder(cur);
+        });
+      }
+      bindOrder();
+      $('puzzle-submit').onclick = () => {
+        SZ.audio.play('action');
+        finish({ order: Array.from(list.querySelectorAll('.order-text')).map(x => x.textContent) });
+      };
+    } else if (puzzle.kind === 'choice' || puzzle.kind === 'pattern') {
+      let picked = -1;
+      $('modal-box').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+        SZ.audio.play('click');
+        picked = Number(b.dataset.pick);
+        $('modal-box').querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('selected', x === b));
+      });
+      $('puzzle-submit').onclick = () => {
+        SZ.audio.play('action');
+        if (picked < 0) { toast('Choose an answer first.', 'bad'); return; }
+        finish({ choice: puzzle.options[picked] });
+      };
+    } else if (puzzle.kind === 'scramble') {
+      $('puzzle-submit').onclick = () => {
+        SZ.audio.play('action');
+        const el = $('scramble-answer');
+        finish({ word: el ? el.value.trim().toUpperCase().replace(/[^A-Z]/g, '') : '' });
+      };
+      $('scramble-answer').addEventListener('keydown', e => { if (e.key === 'Enter') $('puzzle-submit').click(); });
+    } else if (puzzle.kind === 'sequence') {
+      const entered = [];
+      const entry = $('sequence-entry');
+      const display = $('sequence-display');
+      const hint = $('sequence-hint');
+      setTimeout(() => {
+        if (!submitted && display && display.isConnected) {
+          display.textContent = '❔  ❔  ❔  ❔  ❔';
+          if (hint && hint.isConnected) hint.textContent = 'Now repeat the sequence using the buttons.';
+        }
+      }, 2600);
+      $('modal-box').querySelectorAll('[data-seq]').forEach(btn => btn.onclick = () => {
+        if (entered.length >= puzzle.sequence.length) return;
+        entered.push(btn.dataset.seq);
+        if (entry) entry.innerHTML = 'Your sequence: <b>' + entered.join(' ') + '</b>';
+        SZ.audio.play('click');
+      });
+      $('puzzle-submit').onclick = () => { SZ.audio.play('action'); finish({ sequence: entered }); };
+    } else if (puzzle.kind === 'math_quiz') {
+      $('puzzle-submit').onclick = () => {
+        SZ.audio.play('action');
+        const answers = puzzle.questions.map((_, i) => { const el = $('pq-' + i); return el ? el.value.trim() : ''; });
+        finish({ answers: answers });
+      };
+    }
+    $('puzzle-quit').onclick = () => { SZ.audio.play('click'); finish({ timedOut: true }); };
+  }
+
+  function showLevelBriefing(run, onGo) {
+    const goals = run.goals || [];
+    const lv = SZ.levels.get(run.levelId);
+    const timer = run.levelId === 1 ? 60 : run.levelId === 2 ? 45 : 30;
+    openModal('<div class="briefing-head"><div class="briefing-kicker">LEVEL ' + run.levelId + ' · ' + (lv ? lv.name : 'SEMESTER') + '</div>' +
+      '<h2>YOUR MISSION</h2><p>Complete the campus tasks by solving timed interactive puzzles.</p></div>' +
+      '<div class="briefing-rules"><span>⏱ ' + timer + ' seconds per attempt</span><span>🎯 3 attempts per task</span><span>🏆 Pass ' + run.passNeeded + ' of 5 tasks</span></div>' +
+      '<div class="briefing-task-list">' + goals.map((g,i) => {
+        const b=C.BUILDINGS.find(x=>x.id===g.location);
+        return '<div class="briefing-task"><b>' + (i+1) + '. ' + g.icon + ' ' + g.text + '</b><small>' + (b ? b.name : g.location) + '</small></div>';
+      }).join('') + '</div>' +
+      '<div class="modal-actions"><button class="btn btn-primary" id="briefing-go" type="button">LET’S GO — START PLAYING ▶</button></div>', 'level-briefing-modal');
+    $('briefing-go').onclick = () => { SZ.audio.play('action'); closeModal(); if (onGo) onGo(); };
+  }
+
   /* ---------------- 7. ACTIVITY MENU ---------------- */
   function showActivity(locationId, run) {
     const b = C.BUILDINGS.find(x => x.id === locationId);
@@ -367,13 +527,14 @@
     activityTarget = null;
     function draw() {
       const goals = Array.isArray(run.goals) ? run.goals : [];
-      const goalHere = goals.find(g => !g.done && g.location === locationId);
+      const goalHere = goals.find(g => !g.done && !g.failed && g.location === locationId);
+      const goalMode = goals.length > 0;
       let html = '<div class="modal-head"><div><h2>' + b.icon + ' ' + b.name.toUpperCase() + '</h2>' +
         '<div style="font-size:10px;color:var(--muted)">' + b.subtitle + '</div></div>' +
         '<span class="modal-icon">' + b.icon + '</span></div>' +
         '<p class="modal-desc">' + (goalHere
-          ? ('<b style="color:var(--good)">Goal here:</b> ' + goalHere.text + '. Pick it (or do any other action you want).')
-          : 'Pick an action. Each action changes your stats. Complete your 5 goals before stats run out.') + '</p>';
+          ? ('<b style="color:var(--good)">Task here:</b> ' + goalHere.text + '. Choose the matching task to start its timed puzzle.')
+          : (goalMode ? 'There are no remaining tasks in this building.' : 'Pick an action to manage your semester.') ) + '</p>';
       /* Target selector (hidden in simple goal mode) */
       const targeted = (!Array.isArray(run.goals) || run.goals.length === 0) ? acts.find(a => a.targetKinds) : null;
       if (targeted) {
@@ -387,12 +548,14 @@
               '</button>').join('') + '</div></div>';
         }
       }
-      html += '<div class="act-list">' + acts.map(a => {
+      const visibleActs = goalMode ? acts.filter(a => goalHere && a.id === goalHere.activityId) : acts;
+      html += '<div class="act-list">' + visibleActs.map(a => {
         const isGoal = !!(goalHere && goalHere.activityId === a.id);
         return '<button class="act-btn' + (isGoal ? ' goal-act' : '') + '" data-act="' + a.id + '" type="button">' +
-          '<strong>' + a.icon + ' ' + a.name + (isGoal ? ' <span style="color:#7CFC9A;font-size:10px">★ GOAL</span>' : '') + '</strong>' +
-          '<small>' + a.desc + '</small>' + chips(a.gain, null) + chips(a.cost, null) + '</button>';
-      }).join('') + '</div><div class="modal-actions"><button class="btn btn-ghost" data-leave="1" type="button">LEAVE BUILDING</button></div>';
+          '<strong>' + a.icon + ' ' + a.name + (isGoal ? ' <span class="goal-label">TASK PUZZLE</span>' : '') + '</strong>' +
+          '<small>' + a.desc + '</small>' + (goalMode ? '' : chips(a.gain, null) + chips(a.cost, null)) + '</button>';
+      }).join('') + (goalMode && !goalHere ? '<p class="no-building-task">All tasks in this building are resolved.</p>' : '') +
+      '</div><div class="modal-actions"><button class="btn btn-ghost" data-leave="1" type="button">LEAVE BUILDING</button></div>';
       openModal(html);
       $('modal-box').querySelectorAll('[data-target]').forEach(t => t.onclick = () => {
         activityTarget = t.dataset.target;
@@ -482,8 +645,9 @@
       '<div><div style="font-size:16px;color:' + results.gradeColor + '">' + (results.passed ? 'LEVEL CLEARED' : 'TRY AGAIN') + '</div>' +
       '<div style="font-size:12px;color:var(--muted)">SCORE: <b style="color:var(--gold)">' + results.overall + '%</b></div>' +
       '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + (simple
-        ? (results.passed ? '✓ You finished all 5 tasks with stats left.' : '✗ Finish all 5 tasks before your stats run out.')
+        ? (results.passed ? '✓ You passed the required number of timed puzzle tasks.' : '✗ You finished below the required ' + results.passNeeded + '/5 tasks. Restart this level.')
         : (results.passed ? '✓ Passed all completion requirements' : '✗ Need 60+ overall, 20+ wellbeing and 45%+ deadlines to pass')) + '</div></div></div>' +
+      '<div class="points-result"><span>POINTS EARNED</span><b class="' + ((results.pointsDelta || 0) >= 0 ? 'points-up' : 'points-down') + '">' + ((results.pointsDelta || 0) > 0 ? '+' : '') + (results.pointsDelta || 0) + '</b><small>Total points: ' + (results.pointsTotal || 0) + '</small></div>' +
       '<div class="result-bars">' +
       (simple ? bar('Tasks Completed', results.deadlineCompletion, C.RESOURCES.energy.color) : bar('Academic Score', results.academicScore, C.RESOURCES.academic.color)) +
       (simple ? bar('Energy & Focus', results.resourceManagement, '#73d2ff') : bar('Project Completion', results.projectCompletion, C.RESOURCES.project.color)) +
@@ -501,7 +665,7 @@
     }
     html += '<div class="modal-actions">' +
       (results.passed && nextLevel ? '<button class="btn btn-primary" data-res="next" type="button">NEXT LEVEL ▶</button>' : '') +
-      '<button class="btn" data-res="replay" type="button">🎲 REPLAY NEW SCHEDULE</button>' +
+      '<button class="btn" data-res="replay" type="button">↻ RESTART THIS LEVEL</button>' +
       '<button class="btn btn-ghost" data-res="levels" type="button">LEVEL SELECT</button>' +
       '<button class="btn btn-ghost" data-res="achievements" type="button">ACHIEVEMENTS</button>' +
       '<button class="btn btn-ghost" data-res="title" type="button">MAIN MENU</button></div>';
@@ -521,12 +685,13 @@
   function showHelp() {
     openModal('<div class="modal-head"><h2>? HOW TO PLAY</h2><span class="modal-icon">🎓</span></div>' +
       '<ul class="help-list">' +
-      '<li><b>Goal:</b> Each level gives you <b>5 tasks</b>. Finish all 5 before your stats run out to clear the level.</li>' +
+      '<li><b>Goal:</b> Each level has <b>5 tasks</b>. Pass the required number to unlock the next level (L1: 3/5, L2: 4/5, L3+: 5/5).</li>' +
+      '<li><b>How tasks work:</b> Visit the correct building and pick the matching action. You get a <b>timed puzzle</b> based on that task.</li>' +
+      '<li><b>Puzzles:</b> 30s for 4 quick math questions (3+ correct clears), or arrange sentences/steps in the right order, or a concept choice. Only <b>3 attempts</b> per task.</li>' +
       '<li><b>Move:</b> WASD / Arrow Keys. <b>Interact:</b> press <b>E</b> near a building or click a building.</li>' +
-      '<li><b>4 Buildings:</b> Classroom, Library, Hostel, Club Room. Each has actions (including the 5 goal tasks).</li>' +
-      '<li><b>Stats:</b> Energy, Focus, Wellbeing, Academic, Project. Every action costs/gives stats. If a key stat hits 0, you fail and retry.</li>' +
-      '<li><b>Your choice:</b> You can do goal tasks or other actions (like Sleep/Break) to recover stats.</li>' +
-      '<li><b>Win:</b> Complete all 5 tasks → next level unlocks. <b>Lose:</b> stats drained or turns run out → retry.</li>' +
+      '<li><b>Stats:</b> Energy, Focus, Wellbeing, Academic, Project. Every action changes stats. If a key stat hits 0, you fail and retry.</li>' +
+      '<li><b>Breaks:</b> You can do other actions or take a break to recover stats — they use a turn.</li>' +
+      '<li><b>Win/Lose:</b> Reach the required tasks with stats left → next level unlocks. Turns/stats run out or too many failed tasks → retry.</li>' +
       '</ul><div class="modal-actions"><button class="btn btn-primary" data-close="1" type="button">GOT IT!</button></div>');
     $('modal-box').querySelector('[data-close]').onclick = () => { SZ.audio.play('click'); closeModal(); };
   }
@@ -559,7 +724,7 @@
     show: show, showTitle: showTitle, renderCharacter: renderCharacter, renderLevels: renderLevels,
     renderConfig: renderConfig, renderConfigPreview: renderConfigPreview, renderCampusHUD: renderCampusHUD,
     renderTimetable: renderTimetable, renderAchievements: renderAchievements,
-    showActivity: showActivity, showEvent: showEvent, showBoss: showBoss, showBossOutcome: showBossOutcome,
+    showActivity: showActivity, showPuzzle: showPuzzle, showLevelBriefing: showLevelBriefing, showEvent: showEvent, showBoss: showBoss, showBossOutcome: showBossOutcome,
     showResults: showResults, showHelp: showHelp, showMenu: showMenu,
     openModal: openModal, closeModal: closeModal, isModalOpen: isModalOpen,
     toast: toast, setSoundButton: setSoundButton, chips: chips, drawCharacterPreview: drawCharacterPreview

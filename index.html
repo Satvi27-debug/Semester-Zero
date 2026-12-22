@@ -25,8 +25,8 @@
         </div>
         <p class="eyebrow">A CAMPUS SURVIVAL RPG</p>
         <h1 class="game-title">SEMESTER <span>ZERO</span></h1>
-        <p class="tagline">SURVIVE THE SEMESTER</p>
-        <p class="subtitle">Every deadline is a battle. Every choice has a consequence.</p>
+        <p class="tagline">FINISH YOUR TASKS · BEAT THE CLOCK</p>
+        <p class="subtitle">Visit 4 buildings. Solve quick timed puzzles. Pass the tasks to move up.</p>
         <div class="title-actions" id="title-actions"></div>
         <div class="title-footer">
           <span>WASD / ARROWS to move · E to interact · Click buildings</span>
@@ -89,7 +89,7 @@
           <h2>SELECT SEMESTER LEVEL</h2>
           <span class="step-badge">STEP 2 / 3</span>
         </div>
-        <p class="panel-lead">Clear a level with an Overall Score of 60+ to unlock the next challenge.</p>
+        <p class="panel-lead">Pass enough timed puzzle tasks to unlock the next level: L1 3/5 · L2 4/5 · L3+ 5/5.</p>
         <div id="level-list" class="level-grid"></div>
         <div class="panel-actions">
           <button class="btn btn-ghost" id="levels-back" type="button">← MAIN MENU</button>
@@ -146,7 +146,13 @@
           <div class="campus-stage">
             <div class="canvas-frame">
               <canvas id="campus-canvas" width="480" height="300" aria-label="Campus map"></canvas>
-              <div class="canvas-hint" id="canvas-hint">Move with WASD/Arrows. Press E or click a building. Finish 5 tasks before stats run out.</div>
+              <div class="canvas-hint" id="canvas-hint">Move with WASD/Arrows. Press E or click a building. Solve the puzzle to finish each task.</div>
+            </div>
+            <div class="building-legend" aria-label="Campus building locations">
+              <div class="building-tag classroom"><span>📘</span><strong>CLASSROOM</strong><small>Lectures &amp; exams</small></div>
+              <div class="building-tag library"><span>📚</span><strong>LIBRARY</strong><small>Study &amp; projects</small></div>
+              <div class="building-tag hostel"><span>🛏️</span><strong>HOSTEL</strong><small>Rest &amp; recovery</small></div>
+              <div class="building-tag club"><span>🎭</span><strong>CLUB ROOM</strong><small>Team &amp; activities</small></div>
             </div>
             <div class="touch-controls" id="touch-controls">
               <div class="dpad">
@@ -162,7 +168,7 @@
           </div>
           <aside class="campus-side">
             <div class="side-card">
-              <h3>YOUR 5 TASKS</h3>
+              <h3>YOUR 5 TASKS (TIMED PUZZLES)</h3>
               <div id="side-deadlines"></div>
             </div>
             <div class="side-card side-actions">
@@ -171,7 +177,7 @@
               <button class="btn btn-small btn-ghost" id="btn-endday" type="button">⏭ SKIP TIME</button>
             </div>
             <div class="side-card side-log">
-              <h3>WHAT HAPPENED</h3>
+              <h3>ACTIVITY LOG</h3>
               <div id="side-log"></div>
             </div>
           </aside>
@@ -228,6 +234,7 @@
   <script src="js/schedule.js"></script>
   <script src="js/events.js"></script>
   <script src="js/activities.js"></script>
+  <script src="js/puzzles.js"></script>
   <script src="js/boss.js"></script>
   <script src="js/state.js"></script>
   <script src="js/audio.js"></script>
