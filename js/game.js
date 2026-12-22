@@ -152,6 +152,7 @@
     goCampus();
     SZ.ui.toast('Level ' + lv.id + ' started! Finish 5 tasks before stats drain.', 'good');
     SZ.state.addLog(save.run, 'Goal: complete 5 tasks. Visit the 4 buildings and choose actions.', 'good');
+    updateHUD();
   }
 
   function goCampus() {
@@ -370,9 +371,11 @@
   }
 
   /* ---------------- CORE GAMEPLAY LOOP ---------------- */
-  function markGoalComplete(r, activityId) {
+  function markGoalComplete(r, activityId, actRes, locationId) {
     if (!r || !Array.isArray(r.goals)) return null;
-    const g = r.goals.find(x => !x.done && x.activityId === activityId);
+    if (!actRes || actRes.failed) return null;
+    // Only mark the goal that matches both action and location.
+    const g = r.goals.find(x => !x.done && x.activityId === activityId && (!locationId || x.location === locationId));
     if (g) { g.done = true; return g; }
     return null;
   }
@@ -382,17 +385,18 @@
   function failIfDrained(r) {
     if (!r || r.finished) return false;
     const res = r.resources || {};
+    // Fail if any core stat is drained.
     const drained = (res.energy <= 0) || (res.focus <= 0) || (res.wellbeing <= 0);
     if (drained) {
-      SZ.state.addLog(r, 'Your stats ran out! Retry the level.', 'bad');
-      SZ.ui.toast('Stats drained — retry the level.', 'bad');
+      SZ.state.addLog(r, 'A key stat hit zero. Level failed — retry.', 'bad');
+      SZ.ui.toast('A stat reached 0 — retry the level.', 'bad');
       finishSemester();
       return true;
     }
     return false;
   }
 
-  function performActivity(activityId, targetId) {
+  function performActivity(activityId, targetId, locationId) {
     const r = run();
     if (!r || r.finished) return;
     const actRes = SZ.activities.run(r, activityId, targetId);
@@ -400,7 +404,7 @@
     SZ.ui.closeModal();
 
     // Mark matching goal (simple mode)
-    const goal = markGoalComplete(r, activityId);
+    const goal = markGoalComplete(r, activityId, actRes, locationId);
     const goalMsg = goal ? (' ✅ Task done: ' + goal.text) : '';
     const actNoteText = actRes.notes.length ? ' — ' + actRes.notes.join('; ') : '';
     SZ.state.addLog(r, actRes.title + actNoteText + goalMsg, actRes.burntOut ? 'warn' : 'good');
@@ -424,183 +428,7 @@
     }
 
     autosave();
-    /* --- Puzzle integration: after certain activities, trigger a puzzle encounter --- */
-    let puzzleTriggered = false;
-    if (activityId === 'write_assignment' || activityId === 'project_work'
-        || activityId === 'club_practice' || activityId === 'attend_lecture') {
-      SZ.puzzles_integration.onPuzzleTrigger(activityId);
-      puzzleTriggered = true;
-    }
-    if (!puzzleTriggered) {
-      advanceSlot();
-    }
-  }
-
-  function triggerPuzzle(kind) {
-    const r = run();
-    if (!r || r.finished || SZ.ui.isModalOpen()) return;
-    const puzzleDef = SZ.puzzles.getPuzzleById(kind);
-    if (!puzzleDef) { SZ.ui.toast('Unknown puzzle type.', 'bad'); return; }
-
-    /* Store puzzle context for resolution later */
-    r.puzzleContext = { kind: kind, puzzleDef: puzzleDef, startedAt: Date.now() };
-    SZ.state.addLog(r, '🧩 PUZZLE: ' + puzzleDef.title, 'warn');
-
-    /* Show puzzle modal with options based on kind */
-    window.__sz_puzzle_kind = kind; /* global for ui handler */
-    let html = '<div class="modal-head"><h2>🧩 PUZZLE: ' + puzzleDef.title + '</h2>' +
-      '<div style="font-size:10px;color:var(--muted)">' + puzzleDef.description + '</div></div>' +
-      '<p class="modal-desc">Resources at start: Energy ' + r.resources.energy + ', Focus ' + r.resources.focus +
-      ', Wellbeing ' + r.resources.wellbeing + '</p>' +
-      '<div class="act-list">';
-
-    /* Generate puzzle-specific options */
-    if (kind === 'prioritize_assignment') {
-      html += '<button class="act-btn" data-puzzle-opt="primary_first" type="button">Complete primary assignment first, defer secondary</button>' +
-        '<button class="act-btn" data-puzzle-opt="secondary_first" type="button">Complete secondary assignment first, defer primary</button>';
-    } else if (kind === 'group_project_conflict') {
-      html += '<button class="act-btn" data-puzzle-opt="mediate" type="button">Mediate the conflict</button>' +
-        '<button class="act-btn" data-puzzle-opt="take_charge" type="button">Take charge and do the work</button>' +
-        '<button class="act-btn" data-puzzle-opt="stay_out" type="button">Stay out of it</button>';
-    } else if (kind === 'energy_allocation') {
-      html += '<button class="act-btn" data-puzzle-opt="study_4_rest_4" type="button">Study 4h / Rest 4h</button>' +
-        '<button class="act-btn" data-puzzle-opt="study_3_rest_5" type="button">Study 3h / Rest 5h</button>' +
-        '<button class="act-btn" data-puzzle-opt="study_2_rest_6" type="button">Study 2h / Rest 6h</button>';
-    } else if (kind === 'deadline_prioritization') {
-      const bosses = SZ.schedule.dueAt(r.schedule, r.week, r.day, r.slot);
-      html += '<span style="color:var(--gold)">Rank the three upcoming bosses:</span>' +
-        '<div style="font-size:11px;color:var(--muted);margin:4px 0">' +
-        '1. <input type="radio" name="rank1" value="assignment"> Assignment<br>' +
-        '2. <input type="radio" name="rank1" value="milestone"> Milestone<br>' +
-        '3. <input type="radio" name="rank1" value="exam"> Exam<br>' +
-        '</div>' +
-        '<div style="font-size:11px;color:var(--muted);margin:4px 0">' +
-        '1. <input type="radio" name="rank2" value="assignment"> Assignment<br>' +
-        '2. <input type="radio" name="rank2" value="milestone"> Milestone<br>' +
-        '3. <input type="radio" name="rank2" value="exam"> Exam<br>' +
-        '</div>' +
-        '<div style="font-size:11px;color:var(--muted);margin:4px 0">' +
-        '1. <input type="radio" name="rank3" value="assignment"> Assignment<br>' +
-        '2. <input type="radio" name="rank3" value="milestone"> Milestone<br>' +
-        '3. <input type="radio" name="rank3" value="exam"> Exam<br>' +
-        '</div>';
-    } else if (kind === 'study_rest_balance') {
-      html += '<button class="act-btn" data-puzzle-opt="day1_study_day2_rest_day3_rest" type="button">Day1:Study Day2:Rest Day3:Rest</button>' +
-        '<button class="act-btn" data-puzzle-opt="day1_rest_day2_study_day3_rest" type="button">Day1:Rest Day2:Study Day3:Rest</button>' +
-        '<button class="act-btn" data-puzzle-opt="day1_rest_day2_rest_day3_study" type="button">Day1:Rest Day2:Rest Day3:Study</button>';
-    } else if (kind === 'cafeteria_decision') {
-      html += '<button class="act-btn" data-puzzle-opt="snack" type="button">Grab a quick snack</button>' +
-        '<button class="act-btn" data-puzzle-opt="flashcards" type="button">Review flashcards while eating</button>' +
-        '<button class="act-btn" data-puzzle-opt="skip" type="button">Skip the meal</button>';
-    } else if (kind === 'placement_prep') {
-      html += '<button class="act-btn" data-puzzle-opt="polish" type="button">Polish your resume</button>' +
-        '<button class="act-btn" data-puzzle-opt="info_session" type="button">Attend info session</button>' +
-        '<button class="act-btn" data-puzzle-opt="network" type="button">Network with alumni</button>';
-    } else if (kind === 'surprise_test_prep') {
-      html += '<button class="act-btn" data-puzzle-opt="study_8h" type="button">Study 8 hours across 4 days</button>' +
-        '<button class="act-btn" data-puzzle-opt="study_6h" type="button">Study 6 hours across 4 days</button>' +
-        '<button class="act-btn" data-puzzle-opt="study_4h" type="button">Study 4 hours across 4 days</button>';
-    }
-
-    html += '</div><div class="modal-actions"><button class="btn btn-primary" data-puzzle-submit="1" type="button">SOLVE →</button>' +
-      '<button class="btn btn-ghost" data-puzzle-cancel="1" type="button">SKIP</button></div>';
-    SZ.ui.openModal(html, 'puzzle-modal');
-  }
-
-  /* ---- Convert UI puzzle options to resolver argument format ---- */
-  function convertPuzzleOption(kind, option) {
-    if (!option) return option;
-    // prioritize_assignment: "primary_first" → "primary", "secondary_first" → "secondary"
-    if (kind === 'prioritize_assignment') {
-      if (option === 'primary_first') return 'primary';
-      if (option === 'secondary_first') return 'secondary';
-      return option;
-    }
-    // energy_allocation: "study_4_rest_4" → {study:4, rest:4, meals:1, social:1} etc.
-    if (kind === 'energy_allocation') {
-      const match = option.match(/study_(\d+)_rest_(\d+)/i);
-      if (match) {
-        const study = parseInt(match[1]), rest = parseInt(match[2]);
-        // min 1, max 5, force sum to 8
-        let meals = 1, social = 8 - study - rest - 1; // 1 minimum for each
-        meals = Math.max(1, Math.min(5, meals));
-        social = Math.max(1, Math.min(5, social));
-        // rebalance if sum > 8
-        const total = study + rest + meals + social;
-        if (total > 8) {
-          const excess = total - 8;
-          if (study > rest && study > meals && study > social) study -= excess;
-          else if (rest > study && rest > meals && rest > social) rest -= excess;
-          else if (meals > study && meals > rest && meals > social) meals -= excess;
-          else if (social > study && social > rest && social > meals) social -= excess;
-        }
-        return {study: Math.max(1, Math.min(5, study)), rest: Math.max(1, Math.min(5, rest)),
-                meals: Math.max(1, Math.min(5, meals)), social: Math.max(1, Math.min(5, social))};
-      }
-      return option;
-    }
-    // deadline_prioritization: collect ranking from radio buttons
-    if (kind === 'deadline_prioritization') {
-      // This will be handled by collecting all three rank selections
-      return option; // placeholder - actual handling below
-    }
-    // study_rest_balance: convert day options to schedule array
-    if (kind === 'study_rest_balance') {
-      // Map day options to 6-slot schedule (3 days × 2 slots)
-      const scheduleMap = {
-        'day1_study_day2_rest_day3_rest': [{slot: 'study'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'rest'}, {slot: 'rest'}, {slot: 'study'}],
-        'day1_rest_day2_study_day3_rest': [{slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}],
-        'day1_rest_day2_rest_day3_study': [{slot: 'rest'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}, {slot: 'study'}, {slot: 'rest'}]
-      };
-      if (scheduleMap[option]) return scheduleMap[option];
-      return option;
-    }
-    // surprise_test_prep: "study_8h" → [2,2,2,2] etc.
-    if (kind === 'surprise_test_prep') {
-      const map = {
-        'study_8h': [2,2,2,2],
-        'study_6h': [2,2,1,1],
-        'study_4h': [1,1,1,1]
-      };
-      if (map[option]) return map[option];
-      return option;
-    }
-    return option;
-  }
-
-  function onPuzzleChoice(kind, option) {
-    const r = run();
-    if (!r || !r.puzzleContext || r.puzzleContext.kind !== kind) { SZ.ui.closeModal(); return; }
-    // Convert UI option to resolver argument format
-    const convertedOption = convertPuzzleOption(kind, option);
-    const resolution = SZ.puzzles.resolvePuzzle(kind, r, convertedOption || null);
-    const score = SZ.puzzles.computePuzzleScore(r.puzzleContext.puzzleDef, resolution);
-    const newly = SZ.puzzles.checkPuzzleAchievements(save, resolution, r, r.puzzleContext.puzzleDef);
-
-    SZ.state.addLog(r, '🧩 ' + r.puzzleContext.puzzleDef.title + ' → ' + (option || 'resolved'), 'good');
-    SZ.ui.toast('Puzzle resolved: +' + score + ' points' + (newly.length ? ' · ' + newly.map(a => a.icon + ' ' + a.name).join(', ') : ''), 'good');
-
-    /* Apply resource changes from resolution */
-    if (resolution.ok) {
-      Object.assign(r.resources, resolution);
-      /* Special case: apply deadline weakening for deadline_prioritization */
-      if (kind === 'deadline_prioritization' && resolution.ok) {
-        const bosses = SZ.schedule.dueAt(r.schedule, r.week, r.day, r.slot);
-        if (bosses.length) {
-          // Apply weakening based on resolution.weakeningTotal etc.
-          // Simplified: just mark some progress
-          bosses[0].progress = Math.min(bosses[0].workRequired, bosses[0].progress + 1);
-        }
-      }
-    }
-
-    /* Clear puzzle context and global */
-    r.puzzleContext = null;
-    window.__sz_puzzle_kind = null;
-    SZ.ui.closeModal();
-    autosave();
     advanceSlot();
-    updateHUD();
   }
 
   function freeTime() {
@@ -792,6 +620,9 @@
         p.bestScores[r.levelId] = results.overall;
         p.bestGrades[r.levelId] = results.grade;
       }
+    } else {
+      // No unlock on failure.
+      nextLevel = SZ.levels.next(r.levelId); // keep for display logic only
     }
     const newly = SZ.state.checkAchievements(save, results, r);
     autosave();
@@ -829,7 +660,6 @@
     saveGame: saveGame, toggleSound: toggleSound,
     performActivity: performActivity, freeTime: freeTime, restOfDay: restOfDay,
     onEventChoice: onEventChoice, onBossAction: onBossAction, onBossOutcomeDone: onBossOutcomeDone,
-    onPuzzleChoice: onPuzzleChoice,
     menuAction: menuAction,
     getSave: function () { return save; }
   };

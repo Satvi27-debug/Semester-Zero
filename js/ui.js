@@ -401,7 +401,7 @@
       });
       $('modal-box').querySelectorAll('[data-act]').forEach(btn => btn.onclick = () => {
         SZ.audio.play('action');
-        SZ.game.performActivity(btn.dataset.act, activityTarget);
+        SZ.game.performActivity(btn.dataset.act, activityTarget, locationId);
       });
       $('modal-box').querySelector('[data-leave]').onclick = () => { SZ.audio.play('click'); closeModal(); };
     }
@@ -423,20 +423,6 @@
     $('modal-box').querySelectorAll('[data-choice]').forEach(b => b.onclick = () => {
       SZ.audio.play('event');
       SZ.game.onEventChoice(ev, Number(b.dataset.choice));
-    });
-    $('modal-box').querySelectorAll('[data-puzzle-opt]').forEach(b => b.onclick = () => {
-      SZ.audio.play('click');
-      const kind = window.__sz_puzzle_kind;
-      if (!kind) return;
-      // For deadline prioritization, collect all three ranking values
-      if (kind === 'deadline_prioritization') {
-        const r1 = document.querySelector('input[name="rank1"]:checked')?.value || '';
-        const r2 = document.querySelector('input[name="rank2"]:checked')?.value || '';
-        const r3 = document.querySelector('input[name="rank3"]:checked')?.value || '';
-        SZ.game.onPuzzleChoice(kind, [r1, r2, r3]);
-      } else {
-        SZ.game.onPuzzleChoice(kind, b.dataset.puzzleOpt);
-      }
     });
   }
 

@@ -206,6 +206,27 @@
     Object.keys(stats).forEach(k => {
       if (typeof stats[k] !== 'number' || !Number.isFinite(stats[k])) stats[k] = 0;
     });
+    // sanitize goals (objective mode)
+    let goals = [];
+    if (Array.isArray(run.goals)) {
+      const base = Array.isArray(level.goals) ? level.goals : [];
+      goals = run.goals.map((g, i) => {
+        const fallback = base.find(b => b.id === g.id) || base[i] || {};
+        const act = (typeof g.activityId === 'string' ? g.activityId : fallback.activityId) || '';
+        const loc = (typeof g.location === 'string' ? g.location : fallback.location) || '';
+        return {
+          id: typeof g.id === 'string' ? g.id : (fallback.id || ('goal_' + i)),
+          text: typeof g.text === 'string' ? g.text : (fallback.text || 'Task'),
+          location: loc,
+          activityId: act,
+          icon: typeof g.icon === 'string' ? g.icon : (fallback.icon || '✅'),
+          done: Boolean(g.done)
+        };
+      }).filter(g => g.activityId && g.location);
+    } else if (Array.isArray(level.goals)) {
+      goals = level.goals.map(g => ({ id: g.id, text: g.text, location: g.location, activityId: g.activityId, icon: g.icon || '✅', done: false }));
+    }
+
     return Object.assign({}, run, {
       week: week, day: day, slot: slot, resources: res,
       levelId: level.id, seed: Number(run.seed) || SZ.rng.randomSeed(),
@@ -218,6 +239,10 @@
       seenEventIds: Array.isArray(run.seenEventIds) ? run.seenEventIds.filter(x => typeof x === 'string') : [],
       scheduledEventCursor: clampNum(run.scheduledEventCursor, 0, 200, 0),
       stats: stats,
+      goals: goals,
+      mode: (Array.isArray(goals) && goals.length) ? 'simple' : (run.mode || 'simple'),
+      maxTurns: clampNum(run.maxTurns, 5, 99, 12),
+      turnsUsed: clampNum(run.turnsUsed, 0, 999, 0),
       log: Array.isArray(run.log) ? run.log.slice(0, 40) : [],
       finished: Boolean(run.finished),
       results: run.results && typeof run.results === 'object' ? run.results : null
