@@ -1,75 +1,159 @@
-# SEMESTER ZERO — Survive the Semester
+<div align="center">
 
-A small browser game about surviving college life by making smart choices.
+# 🎮 SEMESTER ZERO
+### *FINISH YOUR TASKS · BEAT THE CLOCK*
 
-**Play style:** top-down campus (pixel-art canvas) + simple menu choices.  
-**Tech:** HTML, CSS, Vanilla JavaScript, HTML Canvas, LocalStorage.  
-**No backend. No paid APIs. No external dependencies.**
+**A retro top-down campus survival RPG about surviving college life by solving timed puzzles before time runs out.**
 
-## How to play (simple)
-1. Click **NEW GAME**.
-2. Create your character.
-3. Pick a level.
-4. Each level gives you **5 tasks** to complete before your stats run out.
-5. Move around campus and enter the 4 buildings to do actions.
-   - You can do the **goal task** or any other action (your choice).
-   - Every action changes your stats.
-6. **Win:** finish all 5 tasks with stats left → next level unlocks.
-7. **Lose:** a key stat hits 0 or you run out of turns → retry the level.
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
+![JavaScript](https://img.shields.io/badge/Vanilla_JS-F7DF1E?style=for-the-badge&logo=javascript&logoColor=111)
+![Canvas](https://img.shields.io/badge/Pixel_Canvas-171a2b?style=for-the-badge)
+![Storage](https://img.shields.io/badge/LocalStorage-Auto_Save-4ade80?style=for-the-badge)
 
-## Controls
-- **Move:** WASD or Arrow Keys
-- **Interact:** `E` near a building door, or click a building
-- **Mobile:** on-screen D-pad + INTERACT button
-- **Menu:** use on-screen buttons (Save/Menu)
+*No backend · No paid APIs · Zero external dependencies · Built for **Larpathon 2026***
 
-## The 4 buildings
-- **Classroom** — attend lecture, review notes, exam prep, ask professor
-- **Library** — deep study, write assignment, work on project, quiet reading
-- **Hostel** — sleep, call home, plan week, snack/chat
-- **Club Room** — club practice, team sync, placement prep, hangout
+<br/>
 
-## The 5 stats
-- **Energy** (stamina)
-- **Focus** (mental clarity)
-- **Wellbeing** (mental health)
-- **Academic** (study progress)
-- **Project** (project/club/placement progress)
+<img src="screenshots/title.png" alt="SEMESTER ZERO Title Screen" width="88%"/>
 
-Actions cost some stats and give others. If Energy, Focus, or Wellbeing reaches 0, the run fails.
+</div>
 
-## Levels (5)
-Each level has 5 clear objectives (one per task) spread across the 4 buildings.
+---
 
-1. **Freshman Survival** (Easy) — learn the basics
-2. **Academic Pressure** (Normal) — balance classes and assignments
-3. **The Breaking Point** (Hard) — tighter choices, keep energy up
-4. **Final Year Chaos** (Expert) — projects + placement + exams
-5. **Ultimate Semester** (Master) — final challenge
+## 📸 Screenshots
 
-Only Level 1 is unlocked at the start. Clearing a level unlocks the next one.
+<div align="center">
 
-## Save / Load
-- The game autosaves to **LocalStorage** in your browser.
-- You can also press **Save** from the menu.
-- Refreshing the page keeps your progress (same browser/device).
-- Clearing browser data removes saves.
+| 🗺️ Campus Exploration | 📋 Mission Briefing |
+| :---: | :---: |
+| <img src="screenshots/campus.png" alt="Campus Map" width="100%"/> | <img src="screenshots/mission.png" alt="Mission Briefing" width="100%"/> |
+| *Walk around 4 pixel-art campus buildings & pick your next objective* | *Clear 5-task briefing with timer, attempts & pass target* |
 
-## Run locally
-Because the game uses scripts/assets and browser storage, run it with a local server:
+<br/>
+
+<img src="screenshots/puzzle.png" alt="Timed Puzzle Challenge" width="76%"/>
+<br/>
+<sub><i>Timed interactive puzzles — solve math checks, ordering tasks, decision challenges, word scrambles, memory sequences &amp; patterns</i></sub>
+
+</div>
+
+---
+
+## 🕹️ How to Play
+
+1. **Launch & Create** — Click **NEW GAME**, customize your student, and pick an unlocked level.
+2. **Read the Briefing** — Every level gives you **5 clear tasks**, which building to visit, the timer per attempt, and the pass requirement.
+3. **Explore the Campus** — Walk up to a building door and press `E` (or simply click the building).
+4. **Beat the Clock** — Solve timed interactive puzzles to complete each task.
+5. **Pass & Unlock** — Reach the level's pass target to unlock the next semester level and earn points!
+
+> **Task Rules:**
+> - **3 attempts per task** — a passed task stays passed; after 3 failed attempts it locks as failed.
+> - **Play all 5 tasks** — you can keep solving remaining tasks even after hitting the pass target (unless the target becomes impossible).
+> - **Dynamic puzzles** — puzzle types vary across tasks and retries so every attempt stays fresh.
+
+---
+
+## ⏱️ Level Progression
+
+Only **Level 1** is unlocked at the start. Clear a level to unlock the next one.
+
+| # | Level Name | Difficulty | Time / Attempt | Pass Target |
+| :-: | :--- | :---: | :---: | :---: |
+| **1** | Freshman Survival | Easy | `60s` | **3 / 5** |
+| **2** | Academic Pressure | Normal | `45s` | **4 / 5** |
+| **3** | The Breaking Point | Hard | `30s` | **5 / 5** |
+| **4** | Final Year Chaos | Expert | `30s` | **5 / 5** |
+| **5** | Ultimate Semester | Master | `30s` | **5 / 5** |
+
+---
+
+## 🏫 Campus Buildings
+
+| Building | Focus | Activities |
+| :--- | :--- | :--- |
+| 📘 **Classroom** | Academics | Attend lecture, review notes, exam prep, ask professor |
+| 📚 **Library** | Deep Work | Deep study, write assignment, work on project, quiet reading |
+| 🛏️ **Hostel** | Recovery | Sleep, call home, plan week, snack &amp; chat |
+| 🎭 **Club Room** | Campus Life | Club practice, team sync, placement prep, hangout |
+
+---
+
+## 🧩 Puzzle Types
+
+- **Quick Math** — solve 4 rapid arithmetic problems before time expires
+- **Step Ordering** — arrange college workflow steps in the right sequence
+- **Decision Challenges** — pick the smartest move under pressure
+- **Word Scrambles** — unscramble campus &amp; study terms
+- **Memory Sequences** — remember and repeat short sequences
+- **Number / Letter Patterns** — spot the next item in the pattern
+
+---
+
+## 🎮 Controls
+
+| Action | Desktop | Mobile |
+| :--- | :--- | :--- |
+| **Move** | `W` `A` `S` `D` or Arrow Keys | On-screen D-Pad |
+| **Interact** | `E` near a door / Click a building | `INTERACT` button |
+| **Menu / Save** | Top-right `MENU` button | Top-right `MENU` button |
+
+---
+
+## 📊 Stats & Scoring
+
+Track your student's 5 core stats right in the HUD:
+
+`⚡ Energy` · `✦ Focus` · `♥ Wellbeing` · `★ Academic` · `◆ Project`
+
+- Cumulative **points** are shown in the level HUD and results screen.
+- Passing higher levels and solving tasks in fewer attempts awards more points.
+- Failing a level deducts points (your total never drops below `0`).
+- Progress **autosaves** in browser `LocalStorage` (same browser/device).
+
+---
+
+## 🚀 Run Locally
+
+No build step or package manager required. Serve the folder with any local static server:
 
 ```bash
-# from the project folder
+git clone https://github.com/Satvi27-debug/Semester-Zero.git
+cd Semester-Zero
 python -m http.server 8000
 ```
 
-Then open: `http://localhost:8000`
+Then open **`http://localhost:8000`** in your browser.
 
-## Notes / limitations
-- This is a simple objective-based version (5 tasks per level). It is not a full semester calendar sim.
-- No online leaderboard, no cloud save.
-- Works best in a modern desktop/mobile browser.
+---
 
-## Project
-- Repo: https://github.com/Satvi27-debug/Semester-Zero
-- Built for Larpathon 2026
+## 🗂️ Project Structure
+
+```text
+Semester-Zero/
+├── index.html          # Main game entry & UI screens
+├── styles.css          # Retro pixel-art styling, HUD & responsive layout
+├── screenshots/        # Game screenshots used in this README
+└── js/
+    ├── config.js       # Core constants & configuration
+    ├── levels.js       # 5 semester levels & task definitions
+    ├── puzzles.js      # Deterministic timed puzzle generators
+    ├── activities.js   # Building activities & rewards
+    ├── events.js       # Campus events
+    ├── schedule.js     # Time / day flow
+    ├── boss.js         # Boss / challenge logic
+    ├── state.js        # Save/load & LocalStorage state management
+    ├── renderer.js     # Pixel-art HTML5 Canvas campus renderer
+    ├── audio.js        # Retro sound effects
+    ├── ui.js           # Modals, HUD, puzzles & results UI
+    └── game.js         # Main game loop & input controller
+```
+
+---
+
+<div align="center">
+
+**Built for Larpathon 2026** · Survive the semester, one puzzle at a time.
+
+</div>
