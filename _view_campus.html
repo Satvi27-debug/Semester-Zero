@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#171a2b">
+  <title>SEMESTER ZERO — Survive the Semester</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <div class="scanlines" aria-hidden="true"></div>
+
+    <!-- 1. MAIN TITLE -->
+    <section id="screen-title" class="screen active">
+      <div class="title-wrap">
+        <div class="title-banner" aria-hidden="true">
+          <div class="pixel-sky"></div>
+          <div class="pixel-moon"></div>
+          <div class="pixel-campus">
+            <span class="bldg b1"></span><span class="bldg b2"></span>
+            <span class="bldg b3"></span><span class="bldg b4"></span>
+            <span class="pixel-student"></span>
+          </div>
+        </div>
+        <p class="eyebrow">A CAMPUS SURVIVAL RPG</p>
+        <h1 class="game-title">SEMESTER <span>ZERO</span></h1>
+        <p class="tagline">FINISH YOUR TASKS · BEAT THE CLOCK</p>
+        <p class="subtitle">Visit 4 buildings. Solve quick timed puzzles. Pass the tasks to move up.</p>
+        <div class="title-actions" id="title-actions"></div>
+        <div class="title-footer">
+          <span>WASD / ARROWS to move · E to interact · Click buildings</span>
+          <button class="mini-btn" id="title-sound" type="button">🔊 SOUND ON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CHARACTER CREATION -->
+    <section id="screen-character" class="screen">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <h2>CHARACTER CREATION</h2>
+          <span class="step-badge">STEP 1 / 3</span>
+        </div>
+        <p class="panel-lead">Build your student identity. Your look and outlook carry across every semester.</p>
+        <div class="char-layout">
+          <div class="char-preview-box">
+            <canvas id="char-preview" width="96" height="96" aria-label="Character preview"></canvas>
+            <div id="char-preview-name" class="char-preview-name">Alex</div>
+            <div id="char-preview-major" class="char-preview-major">Computer Science</div>
+          </div>
+          <div class="char-form">
+            <label class="field">
+              <span>STUDENT NAME</span>
+              <input id="char-name" type="text" maxlength="20" placeholder="Enter your name" autocomplete="off">
+            </label>
+            <div class="field">
+              <span>APPEARANCE</span>
+              <div id="char-appearances" class="option-row"></div>
+            </div>
+            <div class="field">
+              <span>COLOUR PALETTE</span>
+              <div id="char-palettes" class="palette-row"></div>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>MAJOR / DEPARTMENT</span>
+                <select id="char-major"></select>
+              </label>
+              <label class="field">
+                <span>STUDENT STYLE</span>
+                <select id="char-archetype"></select>
+              </label>
+            </div>
+            <p id="char-archetype-desc" class="hint-line"></p>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="char-back" type="button">← BACK</button>
+          <button class="btn btn-primary" id="char-next" type="button">SAVE & CONTINUE →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. LEVEL SELECTION -->
+    <section id="screen-levels" class="screen">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <h2>SELECT SEMESTER LEVEL</h2>
+          <span class="step-badge">STEP 2 / 3</span>
+        </div>
+        <p class="panel-lead">Pass enough timed puzzle tasks to unlock the next level: L1 3/5 · L2 4/5 · L3+ 5/5.</p>
+        <div id="level-list" class="level-grid"></div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="levels-back" type="button">← MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. SEMESTER CONFIGURATION -->
+    <section id="screen-config" class="screen">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <h2>SEMESTER CONFIGURATION</h2>
+          <span class="step-badge">STEP 3 / 3</span>
+        </div>
+        <p id="config-level-line" class="panel-lead"></p>
+        <div class="preset-row" id="config-presets"></div>
+        <div class="config-layout">
+          <div class="config-controls" id="config-controls"></div>
+          <div class="config-preview">
+            <div class="preview-head">
+              <h3>GENERATED SCHEDULE</h3>
+              <button class="mini-btn" id="config-reroll" type="button">🎲 ROLL NEW</button>
+            </div>
+            <div id="config-seed" class="seed-line"></div>
+            <div id="config-summary" class="config-summary"></div>
+            <div id="config-timetable" class="mini-timetable"></div>
+            <div id="config-deadlines" class="config-deadlines"></div>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="config-back" type="button">← LEVELS</button>
+          <button class="btn btn-primary" id="config-start" type="button">START SEMESTER ▶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. CAMPUS EXPLORATION -->
+    <section id="screen-campus" class="screen">
+      <div class="campus-shell">
+        <header class="hud-top">
+          <div class="hud-left">
+            <div class="hud-week" id="hud-week">WEEK 1 · MON · MORNING</div>
+            <div class="hud-level" id="hud-level">Level 1 — Freshman Survival</div>
+          </div>
+          <div class="hud-resources" id="hud-resources"></div>
+          <div class="hud-buttons">
+            <button class="mini-btn" id="hud-timetable" type="button">🗓 TIMETABLE</button>
+            <button class="mini-btn" id="hud-save" type="button">💾 SAVE</button>
+            <button class="mini-btn" id="hud-sound" type="button">🔊</button>
+            <button class="mini-btn" id="hud-menu" type="button">☰ MENU</button>
+          </div>
+        </header>
+        <div class="campus-body">
+          <div class="campus-stage">
+            <div class="canvas-frame">
+              <canvas id="campus-canvas" width="480" height="300" aria-label="Campus map"></canvas>
+              <div class="canvas-hint" id="canvas-hint">Move with WASD/Arrows. Press E or click a building. Solve the puzzle to finish each task.</div>
+            </div>
+            <div class="touch-controls" id="touch-controls">
+              <div class="dpad">
+                <button data-dir="up" type="button" aria-label="Up">▲</button>
+                <div class="dpad-mid">
+                  <button data-dir="left" type="button" aria-label="Left">◀</button>
+                  <button data-dir="down" type="button" aria-label="Down">▼</button>
+                  <button data-dir="right" type="button" aria-label="Right">▶</button>
+                </div>
+              </div>
+              <button class="touch-interact" id="touch-interact" type="button">INTERACT (E)</button>
+            </div>
+          </div>
+          <aside class="campus-side">
+            <div class="side-card">
+              <h3>YOUR 5 TASKS (TIMED PUZZLES)</h3>
+              <div id="side-deadlines"></div>
+            </div>
+            <div class="side-card side-actions">
+              <h3>QUICK ACTIONS</h3>
+              <button class="btn btn-small" id="btn-freetime" type="button">☕ TAKE A BREAK (+Energy)</button>
+              <button class="btn btn-small btn-ghost" id="btn-endday" type="button">⏭ SKIP TIME</button>
+            </div>
+            <div class="side-card side-log">
+              <h3>ACTIVITY LOG</h3>
+              <div id="side-log"></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. WEEKLY TIMETABLE -->
+    <section id="screen-timetable" class="screen">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <h2>WEEKLY TIMETABLE</h2>
+          <div class="week-nav">
+            <button class="mini-btn" id="tt-prev" type="button">◀</button>
+            <span id="tt-week-label">WEEK 1</span>
+            <button class="mini-btn" id="tt-next" type="button">▶</button>
+          </div>
+        </div>
+        <div id="tt-grid" class="tt-grid"></div>
+        <div class="tt-legend" id="tt-legend"></div>
+        <div class="panel-actions">
+          <button class="btn btn-primary" id="tt-back" type="button">← BACK TO CAMPUS</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. ACHIEVEMENTS & PROGRESSION -->
+    <section id="screen-achievements" class="screen">
+      <div class="panel panel-wide">
+        <div class="panel-head">
+          <h2>ACHIEVEMENTS &amp; PROGRESSION</h2>
+        </div>
+        <div id="ach-stats" class="ach-stats"></div>
+        <h3 class="subhead">COSMETIC REWARDS</h3>
+        <div id="ach-cosmetics" class="cosmetic-row"></div>
+        <h3 class="subhead">ACHIEVEMENTS</h3>
+        <div id="ach-list" class="ach-list"></div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="ach-back" type="button">← BACK</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODAL OVERLAY (7. Activities/Events, 8. Deadline Encounters, 9. Results, Help) -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div id="modal-box" class="modal-box" role="dialog" aria-modal="true"></div>
+    </div>
+    <div id="toast-area" class="toast-area" aria-live="polite"></div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/rng.js"></script>
+  <script src="js/schedule.js"></script>
+  <script src="js/events.js"></script>
+  <script src="js/activities.js"></script>
+  <script src="js/puzzles.js"></script>
+  <script src="js/boss.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/game.js"></script>
+
+<script>
+window.addEventListener('DOMContentLoaded', function(){
+  document.querySelector('[data-act="new"]').click();
+  document.getElementById('char-next').click();
+  document.querySelector('[data-level="1"]').click();
+});
+</script>
+</body>
+</html>
