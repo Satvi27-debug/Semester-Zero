@@ -385,18 +385,11 @@
     autosave();
 
     /* --- Puzzle integration: after certain activities, trigger a puzzle encounter --- */
-    if (activityId === 'write_assignment' || activityId === 'project_work') {
-      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
-        SZ.puzzles_integration.onPuzzleTrigger(activityId);
-      }
-    } else if (activityId === 'club_practice') {
-      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
-        SZ.puzzles_integration.onPuzzleTrigger(activityId);
-      }
-    } else if (activityId === 'attend_lecture') {
-      if (SZ.puzzles_integration.shouldTriggerPuzzle(activityId, r)) {
-        SZ.puzzles_integration.onPuzzleTrigger(activityId);
-      }
+    // Probability checked exactly once inside onPuzzleTrigger() to avoid double-checking.
+    // Only valid puzzle-triggering activities will show a puzzle modal.
+    if (activityId === 'write_assignment' || activityId === 'project_work'
+        || activityId === 'club_practice' || activityId === 'attend_lecture') {
+      SZ.puzzles_integration.onPuzzleTrigger(activityId);
     }
 
     advanceSlot();

@@ -24,9 +24,9 @@ You are a student surviving your first semester on campus. Manage five resources
 - **Random Events:** Student-life situations (friends needing help, group conflicts, surprise assignments, phone distractions, poor sleep, family responsibilities, surprise tests, etc.) offer meaningful choices with visible consequences. No event repeats within a single run.
 - **Puzzle System:** Integrated student-life puzzles with defined validation rules and scoring. See `puzzles.json` for full definitions.
 
-### Screenshot
+### Screenshots
 
-![SEMESTER ZERO Gameplay](https://raw.githubusercontent.com/Satvi27-debug/Semester-Zero/main/screenshots/sz_screenshot.png)
+Gameplay screenshots can be captured from the browser canvas (pixel-art rendering at 480×300). The game is playable in any modern browser (Chrome, Edge, Firefox, Safari).
 
 ---
 

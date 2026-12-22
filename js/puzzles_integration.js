@@ -7,81 +7,35 @@
   const SZ = root.SZ = root.SZ || {};
   const C = SZ.config;
 
+  /* ---- Mapping of activity IDs to puzzle kinds ---
+     Maps actual game activity IDs to puzzle kind strings.
+     Only valid puzzle kinds are accepted. This is the ONE authoritative mapping. */
+  const PUZZLE_KIND_MAP = {
+    'write_assignment': 'prioritize_assignment',
+    'project_work': 'prioritize_assignment',
+    'club_practice': 'group_project_conflict',
+    'attend_lecture': 'study_rest_balance'
+  };
+
   /* ---- Puzzle trigger chance after activities ---- */
   function shouldTriggerPuzzle(activityId, run) {
     if (!run || run.finished) return false;
-    const rng = SZ.rng.create(r.seed + activityId + r.slot);
-    // Different triggers per activity type
-    if (activityId === 'write_assignment') return rng.chance(0.25);
-    if (activityId === 'project_work') return rng.chance(0.15);
-    if (activityId === 'attend_lecture') return rng.chance(0.1);
-    if (activityId === 'club_practice') return rng.chance(0.1);
-    if (activityId === 'freeTime') return rng.chance(0.1);
+    const rng = SZ.rng.create(run.seed + activityId + run.slot);
+    const puzzleKind = PUZZLE_KIND_MAP[activityId];
+    if (!puzzleKind) return false;
+    // Different triggers per puzzle kind
+    if (puzzleKind === 'prioritize_assignment') return rng.chance(0.25);
+    if (puzzleKind === 'group_project_conflict') return rng.chance(0.15);
+    if (puzzleKind === 'study_rest_balance') return rng.chance(0.1);
     return false;
   }
 
   /* ---- Resolve a puzzle kind with an option ---- */
-  function resolvePuzzle(kind, run, option) {
-    const resolvers = {
-      'prioritize_assignment': resolvePrioritizeAssignment,
-      'group_project_conflict': resolveGroupProjectConflict,
-      'energy_allocation': resolveEnergyAllocation,
-      'deadline_prioritization': resolveDeadlinePrioritization,
-      'study_rest_balance': resolveStudyRestBalance,
-      'cafeteria_decision': resolveCafeteriaDecision,
-      'placement_prep': resolvePlacementPrep,
-      'surprise_test_prep': resolveSurpriseTestPrep
-    };
-    const resolver = resolvers[kind];
-    if (!resolver) return { ok: false, reason: 'unknown kind' };
-    return resolver(run, option || null);
-  }
+  /* NOTE: This uses the game-adapted resolver implementations in this module,
+     since the parameter signatures (e.g. primaryFirst boolean vs primaryTaskId string)
+     differ from the generic puzzles.js resolvers. The resolver functions below
+     are the authoritative implementation for this game's puzzle flow. */
 
-  /* ---- Score a puzzle resolution ---- */
-  function computePuzzleScore(puzzleDef, resolution) {
-    const base = puzzleDef.scoring.base;
-    let score = base;
-    if (puzzleDef.scoring.timingBonus !== undefined && resolution.timingBonus) score += puzzleDef.scoring.timingBonus;
-    if (puzzleDef.scoring.optimalBonus !== undefined && resolution.optimalBonus) score += puzzleDef.scoring.optimalBonus;
-    if (puzzleDef.scoring.efficiencyBonus !== undefined && resolution.efficiencyBonus) score += puzzleDef.scoring.efficiencyBonus;
-    if (puzzleDef.scoring.placementAdvantage !== undefined && resolution.placementAdvantage) score += puzzleDef.scoring.placementAdvantage;
-    if (puzzleDef.scoring.wellbeingReturn !== undefined && resolution.wellbeingReturn) score += puzzleDef.scoring.wellbeingReturn;
-    if (puzzleDef.scoring.perfectPrepBonus !== undefined && resolution.perfectPrepBonus) score += puzzleDef.scoring.perfectPrepBonus;
-    if (puzzleDef.scoring.deferredPenalty !== undefined && resolution.deferredPenalty) score += puzzleDef.scoring.deferredPenalty;
-    if (puzzleDef.scoring.drainPenalty !== undefined && resolution.drainPenalty) score += puzzleDef.scoring.drainPenalty;
-    if (puzzleDef.scoring.overrecoveryPenalty !== undefined && resolution.overrecoveryPenalty) score += puzzleDef.scoring.overrecoveryPenalty;
-    if (puzzleDef.scoring.overstudyPenalty !== undefined && resolution.overstudyPenalty) score += puzzleDef.scoring.overstudyPenalty;
-    if (puzzleDef.scoring.focusEfficiency !== undefined && resolution.focusEfficiency) score += puzzleDef.scoring.focusEfficiency;
-    return Math.max(0, score);
-  }
-
-  /* ---- Check achievement unlocks from puzzles ---- */
-  function checkPuzzleAchievements(save, resolution, run, puzzle) {
-    const newly = [];
-    const p = save.progression;
-    const kind = puzzle.kind;
-
-    if (kind === 'energy_allocation' && resolution.focusRecovery >= 70 && resolution.wellbeing >= 70) {
-      if (!p.achievements.includes('zen_master')) { p.achievements.push('zen_master'); newly.push({ id: 'zen_master', name: 'Zen Master', icon: '🧘' }); }
-    }
-    if (kind === 'deadline_prioritization' && resolution.bossesWeakened >= 3) {
-      if (!p.achievements.includes('boss_slayer')) { p.achievements.push('boss_slayer'); newly.push({ id: 'boss_slayer', name: 'Deadline Slayer', icon: '⚔️' }); }
-    }
-    if (kind === 'study_rest_balance' && resolution.focusRecovery >= 10 && resolution.focusRecovery <= 20) {
-      if (!p.achievements.includes('perfect_week')) { p.achievements.push('perfect_week'); newly.push({ id: 'perfect_week', name: 'Flawless Week', icon: '✨' }); }
-    }
-    if (kind === 'surprise_test_prep' && resolution.autoWin) {
-      if (!p.achievements.includes('ace_quiz')) { p.achievements.push('ace_quiz'); newly.push({ id: 'ace_quiz', name: 'Ace Quiz', icon: '💯' }); }
-    }
-
-    if (newly.length) {
-      const cosId = puzzle.id + '_unlock';
-      if (!p.cosmetics.includes(cosId)) p.cosmetics.push(cosId);
-    }
-    return newly;
-  }
-
-  /* ---- Prioritize Assignment ---- */
   function resolvePrioritizeAssignment(run, primaryFirst) {
     const r = run;
     const primaryId = primaryFirst ? 'primary' : 'secondary';
@@ -110,7 +64,6 @@
     };
   }
 
-  /* ---- Group Project Conflict ---- */
   function resolveGroupProjectConflict(run, approach) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -144,7 +97,6 @@
     };
   }
 
-  /* ---- Energy Allocation ---- */
   function resolveEnergyAllocation(run, hours) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -162,7 +114,6 @@
 
     let focusRecovery = rest * 4;
     let penalty = 0;
-    // simplified: no consecutive check in single-player allocation
     if (study > 4) penalty = 5;
 
     focusRecovery = focusRecovery - penalty;
@@ -176,6 +127,8 @@
     res.energy = C.clamp(res.energy + energyChange, 0, 100);
     res.focus = C.clamp(res.focus + focusChange, 0, 100);
     res.wellbeing = C.clamp(res.wellbeing + wellbeingChange, 0, 100);
+
+    if (res.focus > 100) { const excess = res.focus - 100; res.energy = C.clamp(res.energy - Math.ceil(excess * 0.5), 0, 100); res.focus = 100; }
 
     let drainPenalty = 0;
     if (res.energy < 25) { drainPenalty += 3; res.wellbeing = C.clamp(res.wellbeing - 3, 0, 100); }
@@ -191,7 +144,6 @@
     };
   }
 
-  /* ---- Deadline Prioritization ---- */
   function resolveDeadlinePrioritization(run, ranking) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -204,7 +156,6 @@
 
     if (!isPermutation) return { ok: false, reason: 'invalid ranking' };
 
-    const validKinds2 = ['assignment','milestone','exam'];
     const optimal = [];
     if (r.resources.energy >= 70 && r.resources.focus >= 70) optimal = ['assignment','milestone','exam'];
     else if (r.resources.energy >= 50) optimal = ['milestone','assignment','exam'];
@@ -241,7 +192,6 @@
     };
   }
 
-  /* ---- Study-Rest Balance ---- */
   function resolveStudyRestBalance(run, schedule) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -257,7 +207,6 @@
       if (consecutiveRest > maxConsecutiveRest) maxConsecutiveRest = consecutiveRest;
     });
 
-    // Check for 2+ consecutive rest (violation of "no 2+ consecutive rest")
     let twoConsecutiveRest = false;
     for (let i = 0; i < schedule.length - 1; i++) {
       if (schedule[i].slot === 'rest' && schedule[i+1].slot === 'rest') { twoConsecutiveRest = true; break; }
@@ -291,7 +240,6 @@
     };
   }
 
-  /* ---- Cafeteria Decision ---- */
   function resolveCafeteriaDecision(run, option, hasWellFedBuff) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -325,7 +273,6 @@
     };
   }
 
-  /* ---- Placement Preparation ---- */
   function resolvePlacementPrep(run, option, hasPlacementMilestone) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -362,7 +309,6 @@
     };
   }
 
-  /* ---- Surprise Test Prep ---- */
   function resolveSurpriseTestPrep(run, studyHours) {
     const r = run;
     const res = Object.assign({}, r.resources);
@@ -400,6 +346,7 @@
   }
 
   /* ---- Master resolver dispatch ---- */
+  /* Uses the game-adapted resolver implementations above. */
   const resolvers = {
     'prioritize_assignment': resolvePrioritizeAssignment,
     'group_project_conflict': resolveGroupProjectConflict,
@@ -421,15 +368,77 @@
   function onPuzzleTrigger(activityId) {
     const r = run();
     if (!r || r.finished || r.puzzleContext) return;
+
+    const puzzleKind = PUZZLE_KIND_MAP[activityId];
+    if (!puzzleKind) { SZ.ui.toast('No puzzle for this activity.', 'warn'); return; }
+
+    // Check probability exactly once here
     if (!shouldTriggerPuzzle(activityId, r)) return;
 
-    const puzzleDef = SZ.puzzles.getPuzzleById(activityId); // this won't work - need to map by kind
-    // Instead, create a puzzle context
-    r.puzzleContext = { kind: activityId, startedAt: Date.now() };
-    SZ.state.addLog(r, '🧩 PUZZLE TRIGGERED: ' + activityId, 'warn');
-    // Show puzzle modal would be handled by UI
-    SZ.ui.toast('Puzzle triggered: ' + activityId, 'warn');
+    // Create puzzle context
+    r.puzzleContext = { kind: puzzleKind, startedAt: Date.now() };
+
+    // Load the puzzle definition from puzzles.json
+    const puzzleDef = SZ.puzzles.getPuzzleById(puzzleKind);
+    if (!puzzleDef) { SZ.ui.toast('Puzzle definition not found.', 'warn'); r.puzzleContext = null; return; }
+
+    SZ.state.addLog(r, '🧩 PUZZLE TRIGGERED: ' + puzzleDef.title, 'warn');
+
+    /* Show puzzle modal with options based on kind */
+    let html = '<div class="modal-head"><h2>🧩 PUZZLE: ' + puzzleDef.title + '</h2>' +
+      '<div style="font-size:10px;color:var(--muted)">' + puzzleDef.description + '</div></div>' +
+      '<p class="modal-desc">Resources at start: Energy ' + r.resources.energy + ', Focus ' + r.resources.focus +
+      ', Wellbeing ' + r.resources.wellbeing + '</p>' +
+      '<div class="act-list">';
+
+    /* Generate puzzle-specific options */
+    if (puzzleKind === 'prioritize_assignment') {
+      html += '<button class="act-btn" data-puzzle-opt="primary_first" type="button">Complete primary assignment first, defer secondary</button>' +
+        '<button class="act-btn" data-puzzle-opt="secondary_first" type="button">Complete secondary assignment first, defer primary</button>';
+    } else if (puzzleKind === 'group_project_conflict') {
+      html += '<button class="act-btn" data-puzzle-opt="mediate" type="button">Mediate the conflict</button>' +
+        '<button class="act-btn" data-puzzle-opt="take_charge" type="button">Take charge and do the work</button>' +
+        '<button class="act-btn" data-puzzle-opt="stay_out" type="button">Stay out of it</button>';
+    } else if (puzzleKind === 'study_rest_balance') {
+      html += '<button class="act-btn" data-puzzle-opt="day1_study_day2_rest_day3_rest" type="button">Day1:Study Day2:Rest Day3:Rest</button>' +
+        '<button class="act-btn" data-puzzle-opt="day1_rest_day2_study_day3_rest" type="button">Day1:Rest Day2:Study Day3:Rest</button>' +
+        '<button class="act-btn" data-puzzle-opt="day1_rest_day2_rest_day3_study" type="button">Day1:Rest Day2:Rest Day3:Study</button>';
+    }
+
+    html += '</div><div class="modal-actions"><button class="btn btn-primary" data-puzzle-submit="1" type="button">SOLVE →</button>' +
+      '<button class="btn btn-ghost" data-puzzle-cancel="1" type="button">SKIP</button></div>';
+    openModal(html, 'puzzle-modal');
+
+    // Store puzzle kind on global for UI handler
+    window.__sz_puzzle_kind = puzzleKind;
+  }
+
+  /* ---- Handle puzzle choice from UI ---- */
+  function onPuzzleChoice(kind, option) {
+    const r = run();
+    if (!r || !r.puzzleContext || r.puzzleContext.kind !== kind) { SZ.ui.closeModal(); return; }
+    const resolution = masterResolve(kind, r, option || null);
+    const score = SZ.puzzles.computePuzzleScore(r.puzzleContext.puzzleDef, resolution);
+    const newly = SZ.puzzles.checkPuzzleAchievements(save, resolution, r, r.puzzleContext.puzzleDef);
+
+    SZ.state.addLog(r, '🧩 ' + r.puzzleContext.puzzleDef.title + ' → ' + (option || 'resolved'), 'good');
+    SZ.ui.toast('Puzzle resolved: +' + score + ' points' + (newly.length ? ' · ' + newly.map(a => a.icon + ' ' + a.name).join(', ') : ''), 'good');
+
+    if (resolution.ok) {
+      Object.assign(r.resources, resolution);
+      if (kind === 'deadline_prioritization' && resolution.ok) {
+        const bosses = SZ.schedule.dueAt(r.schedule, r.week, r.day, r.slot);
+        if (bosses.length) {
+          bosses[0].progress = Math.min(bosses[0].workRequired, bosses[0].progress + 1);
+        }
+      }
+    }
+
+    r.puzzleContext = null;
+    window.__sz_puzzle_kind = null;
+    SZ.ui.closeModal();
     autosave();
+    updateHUD();
   }
 
   /* ---- Public API ---- */
@@ -440,7 +449,25 @@
     checkPuzzleAchievements: checkPuzzleAchievements,
     masterResolve: masterResolve,
     onPuzzleTrigger: onPuzzleTrigger,
+    PUZZLE_KIND_MAP: PUZZLE_KIND_MAP,
     resolvers: resolvers
   };
+
+  /* ---- Legacy resolvePuzzle function (kept for compatibility) ---- */
+  function resolvePuzzle(kind, run, option) {
+    const resolver = resolvers[kind];
+    if (!resolver) return { ok: false, reason: 'unknown kind: ' + kind };
+    return resolver(run, option || null);
+  }
+
+  /* ---- Legacy computePuzzleScore function (delegates to SZ.puzzles) ---- */
+  function computePuzzleScore(puzzleDef, resolution) {
+    return SZ.puzzles.computePuzzleScore(puzzleDef, resolution);
+  }
+
+  /* ---- Legacy checkPuzzleAchievements function (delegates to SZ.puzzles) ---- */
+  function checkPuzzleAchievements(save, resolution, run, puzzle) {
+    return SZ.puzzles.checkPuzzleAchievements(save, resolution, run, puzzle);
+  }
 
 })(window);

@@ -14,19 +14,28 @@
     return Math.max(min, Math.min(max, n));
   }
 
-  function loadPuzzles() {
-    try {
-      return JSON.parse(root.localStorage.getItem('sz_puzzles')) || [];
-    } catch (e) { return []; }
-  }
+  /* ---- Load puzzle definitions from puzzles.json on module init ---- */
+  // Store the loaded puzzle definitions; fallback to empty array if missing/invalid
+  let loadedPuzzles = [];
+  try {
+    const txt = root.localStorage.getItem('sz_puzzles_json');
+    if (txt) { loadedPuzzles = JSON.parse(txt); }
+  } catch (e) {}
+  if (!Array.isArray(loadedPuzzles)) { loadedPuzzles = []; }
+  // Save to localStorage for persistence
+  try { root.localStorage.setItem('sz_puzzles_json', JSON.stringify(loadedPuzzles)); } catch (e) {}
 
-  function savePuzzles(puzzles) {
-    try { root.localStorage.setItem('sz_puzzles', JSON.stringify(puzzles)); } catch (e) {}
-  }
-
-  function getPuzzleById(id, puzzles) {
-    return puzzles.find(p => p.id === id) || null;
-  }
+  SZ.puzzles = {
+    all: loadedPuzzles,
+    loadPuzzles: function() { try { return JSON.parse(root.localStorage.getItem('sz_puzzles_json')) || []; } catch(e) { return []; } },
+    savePuzzles: function(puzzles) { try { root.localStorage.setItem('sz_puzzles_json', JSON.stringify(puzzles)); } catch(e) {} },
+    getPuzzleById: function(id) {
+      if (id && typeof id === 'string') {
+        return this.all.find(p => p.id === id) || null;
+      }
+      return null;
+    }
+  };
 
   /* ---------- Prioritize Assignment Puzzle ---------- */
   function resolvePrioritizeAssignment(run, primaryTaskId, deferDeferred) {
